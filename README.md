@@ -6,7 +6,21 @@
 
 **默认只读 · 按批确认 · 可整批撤回 · 监控可选**
 
-[下载最新版本](https://github.com/huanghaodong4/arilien-project-cleanup/releases/latest) · [macOS 说明](macos/00-先读我.txt) · [Windows 说明](windows/00-先读我.txt) · [MIT 许可证](LICENSE)
+[GitHub 已发布版本](https://github.com/huanghaodong4/arilien-project-cleanup/releases/latest) · [macOS 说明](macos/00-先读我.txt) · [Windows 说明](windows/00-先读我.txt) · [MIT 许可证](LICENSE)
+
+## 1.0.3 下载与更新
+
+[Mac 安装器](https://github.com/huanghaodong4/arilien-project-cleanup/releases/download/v1.0.3/Arilien-Cleanup-macOS-1.0.3.dmg) · [Mac 脚本包](https://github.com/huanghaodong4/arilien-project-cleanup/releases/download/v1.0.3/Arilien-Cleanup-macOS-1.0.3.zip) · [Windows 试用版](https://github.com/huanghaodong4/arilien-project-cleanup/releases/download/v1.0.3/Arilien-Cleanup-Windows-1.0.3.zip) · [更新说明](https://github.com/huanghaodong4/arilien-project-cleanup/releases/tag/v1.0.3)
+
+先用 03 智能预览判断是否值得清理。需要检查时间线和历史版本时，选 11 深度只读。两种预览都不移动文件。
+
+新版会提示 HTML 时间线中缺失的素材，单列仍被引用的历史备份，并在写入报告前检查目录的实际位置。Mac 已本机实测，图形版未经 Apple 公证。Windows 已做兼容测试，建议先运行 01 自测。
+
+已有未定制的 1.0.0 至 1.0.2 可通过 10 备份升级，保留设置。Mac 图形版可选「备份并升级旧版」。升级后重新生成清单，旧回执仍可撤回。
+
+- 新装默认放在用户目录的 .agents/skills，自定义 CODEX_HOME 优先其中的 skills。检测到一份旧安装时沿用它，两份时停止并指出路径。
+- 07 可预览停用触发器的范围，06 只移除本工具的匹配项。09 可手动完整统计一个指定项目。05 区分历史采样与配置状态。
+- 准备前查看预算，发生冲突或中断时先只读核对。[完整操作说明](macos/arilien-project-cleanup/references/recovery.md)
 
 ## 哪些时候适合用
 
@@ -80,9 +94,9 @@
 
 | 系统 | 建议下载 | 操作 |
 | --- | --- | --- |
-| macOS 13 或以上，Apple 芯片和 Intel | [图形安装器 DMG](https://github.com/huanghaodong4/arilien-project-cleanup/releases/download/v1.0.0/Arilien-Cleanup-macOS-1.0.0.dmg) | 打开磁盘映像，运行 Arilien Cleanup，先选「预览」或「仅运行自测」 |
-| macOS 脚本版 | [Mac ZIP](https://github.com/huanghaodong4/arilien-project-cleanup/releases/download/v1.0.0/Arilien-Cleanup-macOS-1.0.0.zip) | 解压后运行 `02-Install.command`，或查看下方终端命令 |
-| Windows 10 / 11 试用版 | [Windows ZIP](https://github.com/huanghaodong4/arilien-project-cleanup/releases/download/v1.0.0/Arilien-Cleanup-Windows-1.0.0.zip) | 解压后双击 `03-Preview.cmd` 体验，`02-Install.cmd` 自测并安装 |
+| macOS 13 或以上，Apple 芯片和 Intel | [图形安装器 DMG](https://github.com/huanghaodong4/arilien-project-cleanup/releases/download/v1.0.3/Arilien-Cleanup-macOS-1.0.3.dmg) | 打开磁盘映像，运行 Arilien Cleanup，先选「预览」或「仅运行自测」 |
+| macOS 脚本版 | [Mac ZIP](https://github.com/huanghaodong4/arilien-project-cleanup/releases/download/v1.0.3/Arilien-Cleanup-macOS-1.0.3.zip) | 解压后运行 `02-Install.command`，或查看下方终端命令 |
+| Windows 10 / 11 试用版 | [Windows ZIP](https://github.com/huanghaodong4/arilien-project-cleanup/releases/download/v1.0.3/Arilien-Cleanup-Windows-1.0.3.zip) | 解压后双击 `03-Preview.cmd` 体验，`02-Install.cmd` 自测并安装 |
 
 Mac 需要 Python 3.9+，Windows 需要原生 Python 3.12+。无需第三方 Python 包、管理员权限或单独的模型 API 密钥。首次安装会在临时目录里验证样例移动与恢复，不会操作现有项目。已有不同版本会停止，不覆盖个人设置。安装后新开 Codex 会话。
 
@@ -117,6 +131,6 @@ py -3 -I -B -S -X utf8 .\setup.py install
 ## 源码与验证
 
 - [Mac 操作说明](macos/arilien-project-cleanup/references/batch.md) · [Windows 操作说明](windows/arilien-project-cleanup/references/operations.md)
-- [测试范围和发布记录](CHANGELOG.md) · [下载校验码](https://github.com/huanghaodong4/arilien-project-cleanup/releases/download/v1.0.0/SHA256SUMS.txt)
+- [测试范围和发布记录](CHANGELOG.md) · [下载校验码](https://github.com/huanghaodong4/arilien-project-cleanup/releases/download/v1.0.3/SHA256SUMS.txt)
 - 在仓库根目录执行 `python3 tools/package.py` 可生成双端 ZIP。安装 Xcode 后，在 Mac 上运行 `bash tools/make-dmg.sh` 构建双架构图形版。产物在 `dist/`。
 - 脚本随操作系统和用户权限而运行。只打开可信安装包，只使用自己生成并核实过的报告。请勿在公开 Issue 中上传个人素材、原始清单、配置、回执或会话记录。

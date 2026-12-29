@@ -1,6 +1,9 @@
 """Local, non-blocking space telemetry. Only writes its own private ledger."""
 import argparse, shutil, datetime, winio as win, hashlib, json, math, os, re, stat, sys, tempfile, time
 from pathlib import Path
+sys.dont_write_bytecode=True
+sys.path.insert(0,str(Path(__file__).resolve().parent))
+import integration as ui
 
 SKILL = Path(__file__).resolve().parent.parent
 SETTINGS = SKILL / 'settings.json'
@@ -82,7 +85,7 @@ def category(folder, name, isdir):
         return name
     return 'other'
 
-def measure(path, cfg):
+def measure(path, cfg, full=False):
     # No data reads, file content matching, links to external trees or subprocesses.
     limit = time.monotonic()+cfg['scan_budget_ms']/1000
     device = path.stat().st_dev
@@ -91,7 +94,7 @@ def measure(path, cfg):
     while todo:
         here, kind = todo.pop()
         try:
-            if time.monotonic()>limit:
+            if not full and time.monotonic()>limit:
                 return None,'time_limit'
             hs = here.lstat()
             if win.unsafe(hs) or hs.st_dev!=device or not stat.S_ISDIR(hs.st_mode):
@@ -99,8 +102,10 @@ def measure(path, cfg):
             with os.scandir(here) as files:
                 for e in files:
                     count+=1
-                    if count>cfg['max_entries'] or time.monotonic()>limit:
-                        return None,'entry_or_time_limit'
+                    if not full and count>cfg['max_entries']:
+                        return None,'entry_limit'
+                    if not full and time.monotonic()>limit:
+                        return None,'time_limit'
                     s = Path(e.path).lstat()
                     if win.unsafe(s) or win.cloud(e.name):
                         continue
@@ -181,7 +186,9 @@ def observe(d,c,info,now,project,free,ms,session):
         stop=info['hook_event_name']=='Stop'
         # A fresh end measurement is useful even for a short task. Throttle other rapid repeats.
         age=now-row.get('attempt',0)
-        if 'attempt' not in row or age>=c['rescan_seconds'] or (stop and (not row.get('end_scan') or age>=15)):
+        capped=row.get('status') in ('entry_limit','time_limit','entry_or_time_limit')
+        interval=max(c['rescan_seconds'],3600) if capped else c['rescan_seconds']
+        if 'attempt' not in row or age>=interval or (stop and not capped and (not row.get('end_scan') or age>=15)):
             bins,reason=measure(project,c)
             row.update(attempt=now,status=reason,end_scan=stop)
             if bins is not None:
@@ -219,7 +226,7 @@ def record(info, cfg, folder=STATE):
                 break
             except BlockingIOError:
                 if time.monotonic()>until:
-                    return ''
+                    raise TimeoutError('lock')
                 time.sleep(.02)
         d=load_state(path)
         notes=observe(d,cfg,info,int(time.time()),project,disk(project or HOME),pressure(),session)
@@ -245,6 +252,10 @@ def report(d,all_projects=False):
         complete=v.get('status')=='complete'
         seen=prev.get(name)
         item={'day':v['day'],'project':name,'status':v['status'],'last_scan':stamp(v.get('measured'))}
+        latest=v.get('measured') or (seen or {}).get('measured')
+        item.update(last_complete=stamp(latest),last_attempt=stamp(v.get('attempt')),
+                    failure_reason=None if complete else v.get('status'),
+                    result='已完成' if complete else '本次未完成。可选择指定项目执行 full 完整扫描')
         if complete:
             item.update(logical_gb=gb(v['total']),today_gb=gb(v['total']-v['first'])
                         if v['measured']!=v['first_time'] else None,
@@ -269,28 +280,60 @@ def report(d,all_projects=False):
             'last_pressure':d.get('system',{}).get('pressure'),
             'projects':items[::-1],'sessions':sessions}
 
+def full_scan(raw):
+    project=project_path(str(raw))
+    if project is None or Path(raw)!=project:
+        raise ValueError('请显式选择一个本地独立项目绝对路径，不能扫描上级目录或重定向')
+    bins,reason=measure(project,config(),full=True)
+    data={'project':str(project),'status':reason,'time':ui.when(time.time()),
+          'bytes':sum(bins.values()) if bins is not None else None,
+          'basis':'logical','bins':bins}
+    if bins is not None:
+        ui.store(STATE,'last-full.json',data)
+    print(json.dumps(data,ensure_ascii=False))
+    if bins is None:raise ValueError('完整扫描未完成 '+reason)
+    return data
+
 def entry():
     ap=argparse.ArgumentParser(description='本地空间记录与只读查询')
-    ap.add_argument('action',choices=('hook','status','config'))
+    ap.add_argument('action',choices=('hook','status','config','full'))
     ap.add_argument('--all',action='store_true')
     ap.add_argument('--limit',type=int,default=12)
+    ap.add_argument('folder',nargs='?',type=Path)
     args=ap.parse_args()
+    if args.action=='full':
+        if args.folder is None:ap.error('请提供一个具体项目绝对路径')
+        return full_scan(args.folder)
     if args.action=='hook':
         # No prompt or assistant text is persisted. Never block a user turn on telemetry.
         try:
             raw=sys.stdin.buffer.read(2**20+1)
-            if len(raw)>2**20:
-                return
+            if len(raw)>2**20:raise ValueError('input')
             info=json.loads(raw)
             result=record({k:info.get(k) for k in ('hook_event_name','cwd','session_id','transcript_path')},config())
             if result:
                 print(json.dumps({'systemMessage':result},ensure_ascii=False))
-        except Exception:
+        except Exception as exc:
+            try:
+                ui.store(STATE,'last-failure.json',{'at':ui.when(time.time()),'error':type(exc).__name__,
+                        'cause':'台账锁超时' if isinstance(exc,TimeoutError) else
+                        '访问被拒' if isinstance(exc,PermissionError) else
+                        '事件或配置格式错误' if isinstance(exc,ValueError) else '事件记录失败',
+                        'errno':getattr(exc,'errno',None)})
+            except Exception:pass
             return
     elif args.action=='config':
         print(json.dumps(config(),indent=2))
     else:
-        rec=report(load_state(STATE/'ledger.json'),args.all)
+        try:
+            ledger=load_state(STATE/'ledger.json')
+            rec=report(ledger,args.all)
+        except (OSError,ValueError,KeyError,TypeError) as exc:
+            ledger={}
+            rec=dict(projects=[],sessions=[],history_error=type(exc).__name__)
+        rec['monitor']=ui.status(CODEX,STATE,ledger.get('system',{}).get('t'))
+        try:rec['last_manual_complete']=ui.read(STATE/'last-full.json') or None
+        except Exception:rec['last_manual_complete']='手动记录不可读'
         for k in ('projects','sessions'):
             rec[k]=rec[k][:max(1,min(args.limit,100))]
         print(json.dumps(rec,ensure_ascii=False,indent=2))

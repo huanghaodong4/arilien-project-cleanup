@@ -1,5 +1,6 @@
 """Stage an independent copy, verify, prepare a review and move exact files on macOS."""
 from audit import *
+import cacheflow
 import tempfile, datetime, subprocess, shutil, unicodedata, uuid
 
 def time_now():return datetime.datetime.now().astimezone().isoformat(timespec='seconds')
@@ -16,7 +17,7 @@ def snapshot(a,root):
 def check_package(a,root,out):
     separate(root,out)
     require(out.is_dir() and out.resolve()==out,'包路径异常')
-    expected={n:r for n,r in a['files'].items() if r['state']=='实需'}
+    expected=cacheflow.members(a)
     require(expected,'缺少入口')
     for n,r in expected.items():
         p=out/relative(n)
@@ -30,14 +31,15 @@ def check_package(a,root,out):
         require(n in expected and p.resolve(strict=True).is_relative_to(out),'包内新增或链接越界 '+n)
     print('独立包校验',len(expected))
 
-def package(report,out):
+def package(report,out,limit=None):
     a,root=read_audit(report)
     out=out.resolve();separate(out,root);separate(out,report)
     snapshot(a,root)
     require(not out.exists() and any(r['state']=='实需' for r in a['files'].values()),'需要有效入口和全新目标')
+    selected=cacheflow.members(a)
+    costs=capacity.preview(a,report,out,limit,enforce=True)
     out.mkdir()
-    for n,r in a['files'].items():
-        if r['state']!='实需':continue
+    for n,r in selected.items():
         p=out/relative(n);p.parent.mkdir(parents=True,exist_ok=True)
         require(p.parent.resolve()==p.parent and not os.path.lexists(p),'目标冲突 '+n)
         if r['kind']=='file':
@@ -51,6 +53,10 @@ def package(report,out):
             p.symlink_to(dest)
         else:raise ValueError('需手工收集 '+n)
     check_package(a,root,out)
+    costs.update(copy_written=capacity.usage(out),output=str(out),disk_free_after=capacity.volume(out)['free'])
+    costfile=report/'cost.json'
+    if not costfile.exists():write(costfile,costs)
+    print('已写副本逻辑字节',costs['copy_written'],'目标卷剩余',costs['disk_free_after'])
 
 def audit_hash(report):return digest(report/'audit.json')
 
@@ -58,6 +64,13 @@ def verify(report,out,cmd):
     a,root=read_audit(report);out=out.resolve();separate(out,report)
     check_package(a,root,out)
     snapshot(a,root)
+    if a['policy'].get('cache_only'):
+        require(not a['notes'],'先核对全部警告')
+        require(cmd==['cache'],'精简包仅可核验 Python 缓存')
+        proof=cacheflow.compile_only(a,root,out)
+        check_package(a,root,out);snapshot(a,root)
+        write(report/'tested.json',dict(audit=audit_hash(report),package=str(out),time=time_now(),proof=proof))
+        return
     if not cmd:
         print('只完成文件核验，尚无业务测试');return
     require(sys.platform=='darwin' and Path('/usr/bin/sandbox-exec').is_file(),'缺少本机隔离工具，仅完成静态校验')
@@ -87,6 +100,8 @@ else:sys.exit('未禁网')
 def checked(report):
     a,root=read_audit(report)
     t=load(report/'tested.json')
+    if a['policy'].get('cache_only'):
+        require(t.get('proof',{}).get('type')=='cache','精简包验收依据无效')
     require(t['audit']==audit_hash(report),'验收后清单变动')
     check_package(a,root,Path(t['package']))
     snapshot(a,root)
@@ -185,7 +200,9 @@ def move(report,token,selection_pin=None):
     require(plan['root']==str(root) and plan['tested']==t,'根或验证记录变化')
     allowed=subset(a,plan['review']['ids'])
     require(list(allowed)==[z['path'] for z in plan['items']],'列表不一致')
-    dest=trash_root()/('ProjectCleanup-'+uuid.uuid4().hex)
+    name=next(j['hold'] for j in sel['projects'] if j['code']==report.name and j['token']==token)
+    require(re.fullmatch('ProjectCleanup-[0-9a-f]{32}',name),'暂存目录与清单不符')
+    dest=trash_root()/name
     require(root.stat().st_dev==dest.parent.stat().st_dev,'非同卷')
     separate(root,dest);separate(report,dest)
     for z in plan['items']:

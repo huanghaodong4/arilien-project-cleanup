@@ -2,7 +2,9 @@
 import sys, argparse, os, csv, json, shutil, stat, re
 from pathlib import Path
 sys.dont_write_bytecode=True
+sys.path.insert(0,str(Path(__file__).resolve().parent))
 import actions as act
+import recovery, notices
 import winio as win
 import media_guard as mg
 from audit import digest, load, write, table, require, separate, walk, stamp, relative
@@ -86,12 +88,23 @@ def review(bundle,reports,view_only=False):
             item=a['files'][n]
             keep.append([ident,root,n,item['state'],item['stamp'][2],item['via'],str(item['reasons'])])
         row['held_count']=len(a['files'])-len(chosen)
-        for n,p,why in row['related']:notes.append([ident,n,p,why])
+        current,old=notices.partition(a,'related')
+        for scope,bucket in [('单列',current),('历史',old)]:
+            for src,target,reason,ids in bucket:
+                notes.append([ident,scope,src,target,reason,len(ids),','.join(map(str,ids))])
         details.extend([f"### {ident}　{line(root)}",f"保留等级 {row['level']}，保留或暂缓 {row['held_count']} 项，外部或待核线索 {len(row['related'])} 条。"])
-        if row['hold']: details.append('整组暂缓。'+line('，'.join(row['hold'])))
+        details.extend([act.capacity.rules(a),act.capacity.description(a,Path(row['report']))])
+        details.append(notices.describe('关联线索',notices.stats(current,old)))
+        details.append(notices.describe('扫描提示',notices.stats(*notices.partition(a,'notes'))))
+        details.append('完整风险见原报告 summary.json 的 blocked。序号对应原报告 audit.json 中的 safety.related、notes、safety.blocked，均从 1 起。')
+        if row['hold']:
+            extra=[v for v in row['hold'] if v not in a['safety']['blocked']]
+            details.append('整组暂缓。')
+            details.extend('- '+line(v) for v in extra+notices.holds(a))
         else:
             details.extend([f"影响　{line(row['impact'])}",f"恢复　{line(row['recovery'])}",f"验收　{line(row['test'])}"])
-        for n,where,why in row['related'][:5]:details.append(f"- {line(n)} → {line(where)}（{line(why)}）")
+        row['related_count']=len(row.pop('related'))
+        for n,where,why,_ in current[:5]:details.append(f"- {line(n)} → {line(where)}（{line(why)}）")
         details.append('')
     safe=[idx for idx,_,v,_ in shown if idx.endswith('A') and not v['requires']]
     rec=[v for idx,_,v,_ in shown if idx in safe]
@@ -105,6 +118,8 @@ def review(bundle,reports,view_only=False):
     if shown and not view_only:
         lines.append('回复“只移推荐项”或点名要移入同盘撤回区的组。旧版必须单独选中。没有合适的选项就保留。' if safe else '没有可独立移动的推荐项。只有明确选中的组才会移入同盘撤回区。')
         lines.append('仅限本次，可凭回执撤回整批。同盘撤回区中的文件移除后无法靠回执找回。')
+    if safe and any(act.capacity.estimate(a['files'],a['policy'])['estimated_growth']>=sum(v['logical'] for v in row['groups'].values()) for row,(a,_) in zip(rows,inputs) if row['groups']):
+        lines.append('**先看成本。** 部分项目的验证和报告预计不小于候选文件。若只为腾空间，建议跳过这些组。')
     lines+=['','原件、工程、未选项与待核项留在原位。','','| 组号 | 类别 | 文件 | 逻辑 MB | 分配估算 MB | 分配未知项 | 需同选 |','|---|---|---:|---:|---:|---:|---|']
     for idx,kind,v,row in shown:
         lines.append(f"| {idx} | {kind} | {v['count']} | {v['logical']/1e6:.3f} | {v['private']/1e6:.3f} | {v['unknown']} | {', '.join(v['requires']) or '无'} |")
@@ -113,7 +128,7 @@ def review(bundle,reports,view_only=False):
     bundle.mkdir(mode=0o700,parents=True)
     table(bundle/'choices.csv','组号|编号|项目|相对路径|字节|分配估计字节|引用者|依据|内容摘要',results)
     table(bundle/'keep.csv','项目号|根目录|路径|分类|字节|入口或上游|保护理由',keep)
-    table(bundle/'related.csv','项目号|入口|外部或未解析路径|处理',notes)
+    table(bundle/'related.csv','项目号|范围|示例入口|外部或未解析路径|处理|出现次数|关联序号',notes)
     (bundle/'review.md').write_text('\n'.join(lines),encoding='utf-8')
     manifest={'version':2,'bundle':str(bundle),'view_only':view_only,'recommended':safe,'created':act.time_now(),'projects':rows,
               'display':{n:digest(bundle/n) for n in ('choices.csv','keep.csv','related.csv','review.md')}}
@@ -185,12 +200,14 @@ def apply(bundle,token,*,once=None):
         for name in ('audit.json','tested.json'):shutil.copyfile(report/name,part/name)
         require(digest(part/'audit.json')==ah and load(part/'tested.json')==plan['tested'],'复核失败')
         write(part/'plan.json',plan)
-        created.append(dict(code=code,token=digest(part/'plan.json'),audit=ah))
+        created.append(dict(code=code,token=digest(part/'plan.json'),audit=ah,
+                            hold=recovery.PREFIX+act.uuid.uuid4().hex))
     ticket=dict(review=token,once=once,bundle=str(bundle),groups=codes,projects=created,start=act.time_now(),before=space(roots))
     write(base/'selection.json',ticket)
     authorization=digest(base/'selection.json')
     print('本次子清单摘要（中断后恢复核对）',authorization,flush=True)
     receipts={}
+    print('中断时运行 batch inspect，核对原始摘要和文件位置，不要重跑 move。',flush=True)
     for job in created:
         code=job['code'];part=base/code
         try:
@@ -206,10 +223,16 @@ def apply(bundle,token,*,once=None):
     write(bundle/'receipt.json',rec)
     print('同盘暂存不释放空间。各卷可用空间实测变化（含其他写入）',rec['free_delta_bytes'])
 
+    print('本批回执目录实测逻辑字节',act.capacity.usage(bundle),'。同盘移动释放 0 B。')
     print('本次结束，默认只读。仅移入同盘撤回区，可撤回本批。回执摘要',digest(bundle/'receipt.json'))
 
 def verify_receipt(bundle,token,undo=False):
     win.checked(bundle)
+    if undo:
+        status,_=recovery.examine(bundle,receipt=token)
+        if any(v['state'] in ('冲突','待人工核对','另存') or v.get('missing_directory') for v in status['items']):
+            print(json.dumps(status,ensure_ascii=False,indent=2))
+            raise ValueError('恢复位置冲突或资料不全，整批未动。检查全部冲突并确认分项恢复。')
     receipt=act.pin(bundle/'receipt.json',token)
     base=bundle/'execution'
     require(base.resolve(strict=True)==base,'执行目录异常')
@@ -269,9 +292,11 @@ def main():
     m.add_argument('--confirmed-review-sha256',required=True)
     c=sub.add_parser('recheck');c.add_argument('bundle',type=Path);c.add_argument('--receipt-sha256',required=True)
     u=sub.add_parser('undo');u.add_argument('bundle',type=Path);u.add_argument('--receipt-sha256',required=True)
+    recovery.parsers(sub)
     x=ap.parse_args()
     bundle=win.checked(x.bundle.absolute(),missing=True)
     require(bundle.resolve()==bundle,'清单目录路径不得含重定向')
+    if x.cmd in ('inspect','recover'):return recovery.dispatch(bundle,x)
     if x.cmd=='review':review(bundle,x.reports,x.view_only)
     elif x.cmd=='move':apply(bundle,x.confirmed_review_sha256,once=x.once)
     else:verify_receipt(bundle,x.receipt_sha256,undo=x.cmd=='undo')

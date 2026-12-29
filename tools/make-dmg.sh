@@ -18,8 +18,8 @@ cat > "$app/Info.plist" <<'XML'
 <key>CFBundleExecutable</key><string>ArilienCleanup</string>
 <key>CFBundleName</key><string>Arilien Cleanup</string>
 <key>CFBundlePackageType</key><string>APPL</string>
-<key>CFBundleShortVersionString</key><string>1.0.0</string>
-<key>CFBundleVersion</key><string>1</string>
+<key>CFBundleShortVersionString</key><string>1.0.3</string>
+<key>CFBundleVersion</key><string>4</string>
 <key>LSMinimumSystemVersion</key><string>13.0</string>
 <key>NSHighResolutionCapable</key><true/>
 </dict></plist>
@@ -30,5 +30,5 @@ done
 xcrun lipo -create "$tmp/arm64" "$tmp/x86_64" -output "$app/MacOS/ArilienCleanup"
 codesign --force --sign - --timestamp=none "$root/Arilien Cleanup.app"
 codesign --verify --strict --deep "$root/Arilien Cleanup.app"
-hdiutil create -quiet -fs HFS+ -format UDZO -volname "Arilien Cleanup" -srcfolder "$root" "$out/Arilien-Cleanup-macOS-1.0.0.dmg"
-hdiutil verify -quiet "$out/Arilien-Cleanup-macOS-1.0.0.dmg"
+hdiutil create -quiet -fs HFS+ -format UDZO -volname "Arilien Cleanup" -srcfolder "$root" "$out/Arilien-Cleanup-macOS-1.0.3.dmg"
+hdiutil verify -quiet "$out/Arilien-Cleanup-macOS-1.0.3.dmg"

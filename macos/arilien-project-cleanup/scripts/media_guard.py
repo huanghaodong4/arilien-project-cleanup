@@ -2,7 +2,7 @@
 import os, re, stat
 from pathlib import Path
 
-VERSION=3
+VERSION=5
 MEDIA=set(("""
 mov mp4 m4v mkv avi flv webm mxf r3d braw ari mts m2ts ts mpg mpeg vob insv lrv
 crm dng raf cr2 cr3 nef arw orf heic heif avif jpg jpeg tif tiff exr psd psb dpx
@@ -19,7 +19,7 @@ SOURCE={'raw','source','sources','original','originals','original media','camera
         'original footage','footage','rushes','master','masters','assets','proxy','proxies',
         'proxy media','素材','源素材','原片','原始素材','口播','原始录音','字幕','工程','母版','成片','代理'}
 PRIV={'credentials','secrets','keychains','cookies','login data','local state','auth.json',
-      'sessions','archived_sessions','.git','.codex','.trash','id_rsa','id_ed25519'}
+      'sessions','archived_sessions','.git','.codex','.agents','.trash','id_rsa','id_ed25519'}
 OTHER=set('sqlite sqlite3 sqlite-wal db db-wal pem key p12 pfx jsonl'.split())
 NO_ROOT={'/','/Users','/Applications','/Library','/System','/Volumes','/private','/private/tmp'}
 
@@ -31,7 +31,7 @@ def validate_root(root):
     broad=[h,h/'Documents',h/'Desktop',h/'Downloads',h/'Library',h/'Movies',h/'Pictures',
            h/'Documents/Codex',h/'Music',h/'Library/Application Support']
     if str(root) in NO_ROOT or root in broad or any(p in root.parents or p==root for p in
-         (h/'.codex',h/'.Trash',h/'Library/CloudStorage',h/'Library/Mobile Documents')):
+         (h/'.codex',h/'.agents',h/'.Trash',h/'Library/CloudStorage',h/'Library/Mobile Documents')):
         raise ValueError('此范围只能只读盘点，请选择独立项目子目录')
 
 def timeline(n):
@@ -68,11 +68,11 @@ def media_header(p):
 def inspect(root, records, labels):
     blocks=set(); related=set()
     for part in root.parts:
-        if suffix(part) in NATIVE:blocks.add('项目位于原生剪辑资料库内')
+        if suffix(part) in NATIVE:blocks.add(part+' 属于原生剪辑资料库，请在原软件收集素材')
     for n,r in records.items():
         p=Path(n); base=p.name.lower()
         if any(suffix(part) in NATIVE for part in p.parts) or base in DRAFT:
-            blocks.add('需在原剪辑软件内收集并核对离线媒体')
+            blocks.add(n+' 需在原剪辑软件内收集并核对离线媒体')
         reason=static_guard(n)
         if not reason and r['kind']=='file' and {'retired','rebuildable'}&labels[n].keys():
             if media_header(root/n):reason='文件头为媒体或数据库，禁止按缓存处理'
@@ -108,6 +108,6 @@ def collect(root,n,v,records,graph,blocks,related):
     media=suffix(v) in MEDIA
     if external and (media or p.is_absolute() or v.startswith('../')):
         related.add((n,str(q),'工程外引用，只列出'))
-    if media and (external or suffix(n) in ('fcpxml','xml','otio','edl','ffconcat','json')):
+    if media and (external or suffix(n) in ('fcpxml','xml','otio','edl','ffconcat','json','html','htm')):
         blocks.add('外部或未解析的媒体引用，需先收集原件并复核')
         if not external:related.add((n,str(q),'缺失或动态媒体路径'))

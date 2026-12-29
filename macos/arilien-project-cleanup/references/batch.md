@@ -24,7 +24,7 @@
 各目录均为互不嵌套的绝对路径，报告和汇总目录每次新建在所有源和包之外。按实际报告数传参。旧版报告可以按原回执恢复，新移动先用新版重新扫描验收。首次扫描省略 --previous。增量复扫只复用同根且文件状态匹配的扫描摘要，重新建图，移动仍核验内容。
 
 ```sh
-S="$HOME/.codex/skills/arilien-project-cleanup/scripts"
+S="请替换为本技能实际目录/scripts"
 python3 -B "$S/project.py" scan "$ROOT" "$RULES" "$R" --duplicates --previous "$OLD"
 # 完成各项目独立验收与 prepare 后汇总，单项目只传 R1。明确只看在末尾加 --view-only
 python3 -B "$S/batch.py" review "$BUNDLE" "$R1" "$R2" "$HELD"

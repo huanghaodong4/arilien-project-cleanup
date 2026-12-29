@@ -108,3 +108,6 @@ with tempfile.TemporaryDirectory(prefix='space-skill-lab-') as temp:
   result=trial(lab/'check',False)
  assert result['moved']==result['restored']==96 and result['originals']==104
  print('自测通过。104 项样例中，96 项已移入测试废纸篓并恢复，8 项留在原位。')
+
+import checks101
+print('1.0.3 扩展自测通过',len(checks101.run()),'项。')

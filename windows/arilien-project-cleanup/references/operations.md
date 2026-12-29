@@ -4,7 +4,8 @@
 
 ```powershell
 $CodexHome = if ($env:CODEX_HOME) { $env:CODEX_HOME } else { Join-Path $HOME '.codex' }
-$Tool = Join-Path $CodexHome 'skills\arilien-project-cleanup\scripts\run.py'
+$Tool = Join-Path $HOME '.agents\skills\arilien-project-cleanup\scripts\run.py'
+if (!(Test-Path -LiteralPath $Tool)) { $Tool = Join-Path $CodexHome 'skills\arilien-project-cleanup\scripts\run.py' }
 $Root = 'D:\视频项目\样例'
 py -3 -I -B -S -X utf8 $Tool preview $Root
 py -3 -I -B -S -X utf8 $Tool monitor status --all

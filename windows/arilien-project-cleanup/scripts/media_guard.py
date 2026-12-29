@@ -3,7 +3,7 @@ import os, re, stat
 import winio as win
 from pathlib import Path
 
-VERSION=4
+VERSION=6
 MEDIA=set(("""
 mov mp4 m4v mkv avi flv webm mxf r3d braw ari mts m2ts ts mpg mpeg vob insv lrv
 crm dng raf cr2 cr3 nef arw orf heic heif avif jpg jpeg tif tiff exr psd psb dpx
@@ -63,11 +63,11 @@ def media_header(p):
 def inspect(root, records, labels):
     blocks=set(); related=set()
     for part in root.parts:
-        if suffix(part) in NATIVE:blocks.add('项目位于原生剪辑资料库内')
+        if suffix(part) in NATIVE:blocks.add(part+' 属于原生剪辑资料库，请在原软件收集素材')
     for n,r in records.items():
         p=Path(n); base=p.name.lower()
         if any(suffix(part) in NATIVE for part in p.parts) or base in DRAFT:
-            blocks.add('需在原剪辑软件内收集并核对离线媒体')
+            blocks.add(n+' 需在原剪辑软件内收集并核对离线媒体')
         reason=static_guard(n)
         if not reason and r['kind']=='file' and {'retired','rebuildable'}&labels[n].keys():
             if media_header(root/n):reason='文件头为媒体或数据库，禁止按缓存处理'

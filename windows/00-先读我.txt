@@ -1,4 +1,6 @@
-﻿ARILIEN 项目清理助手  |  Windows 试用版 1.0
+﻿ARILIEN 项目清理助手  |  Windows 试用版 1.0.3
+
+03 智能预览先看文件大小和已知缓存路径，达到门槛再查依赖。11 是强制深度只读检查。两种方式都不移动文件。历史提示按组显示，正在使用的备份单列。HTML 路径未解析时先复核，引用条数不等于文件丢失数。默认 64 MiB，可在相应脚本目录上一级的 settings.json 调整 screen_min_mib。
 
 先看清单，自己决定。默认不移动文件。暂存能撤回，仍占原磁盘空间。
 
@@ -48,7 +50,7 @@ Windows 版只向当前项目同级新建的 Arilien-Recovery-随机编号 文�
 双击 06-DisableMonitor.cmd 关闭本工具的触发器。已记录的数据和已有其他命令保留。
 
 默认目录为 %USERPROFILE%\.codex，设置过 CODEX_HOME 就使用该目录。
-  skills\arilien-project-cleanup\settings.json      可调阈值
+  阈值位于已安装 Skill 的 settings.json。新装默认在 %USERPROFILE%\.agents\skills，自定义 CODEX_HOME 优先其 skills，已有旧安装沿用原位置。
   arilien-space-windows\ledger.json                 本机统计
   arilien-space-windows\reports                      快捷报告
 
@@ -69,3 +71,11 @@ Windows 版只向当前项目同级新建的 Arilien-Recovery-随机编号 文�
 Windows 接口参考
 https://learn.microsoft.com/en-us/windows/win32/api/winbase/ns-winbase-file_rename_info
 https://learn.microsoft.com/en-us/windows/win32/api/fileapi/nf-fileapi-createfilew
+
+本版先试这几个入口
+01 自测只使用临时样例，不验证你的实际工程。02 新装不会自动开启空间记录。
+07 只读预览停用监控会影响的命令。确认后用 06 停用，安装目录已经移走也可执行。
+08 检查本机 Codex CLI 是否发现且启用了唯一一份本 Skill。只请求技能列表，无需模型额度。未装 CLI 时请在使用的客户端新开会话，检查技能名和路径。
+09 手动完整统计一个本地项目。05 区分当前配置、历史事件、失败原因和手动结果。触发器信任状态由你在客户端确认。
+10 只用于从官方 1.0.0、1.0.1 或 1.0.2 升级。原程序改名备份，沿用 settings.json。程序文件有定制会停止。使用自定义目录时从相同环境启动。保留旧报告、暂存文件和备份。
+使用前请阅读 arilien-project-cleanup/references/recovery.md。复制前看预算，报告本身会占空间。遇到冲突或中断，先让助手只读核对，保留全部现场，别重跑移入。

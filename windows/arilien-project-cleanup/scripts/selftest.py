@@ -88,7 +88,8 @@ def run(parent):
     checks.clear()
     with tempfile.TemporaryDirectory(dir=parent,prefix='Arilien-Test-') as tmp:
         with contextlib.redirect_stdout(io.StringIO()):scenario(Path(tmp).resolve())
-    return list(checks)
+    import checks101
+    return list(checks)+checks101.run()
 
 def main():
     win.windows()

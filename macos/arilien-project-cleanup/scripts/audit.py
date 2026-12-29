@@ -1,5 +1,6 @@
 """Read-only inventory, dependency closure and a conservative review table."""
 import media_guard as mg
+import capacity, notices, html_media
 import csv, ctypes, hashlib, json, os, re, stat, struct, sys
 from pathlib import Path
 from collections import defaultdict, deque, Counter
@@ -46,7 +47,21 @@ def rootdir(p):
     return p
 
 def separate(p,q):
-    require(not p.is_relative_to(q) and not q.is_relative_to(p), '源、输出与报告必须彼此独立')
+    """Compare the filesystem identity of each existing ancestor before writing.
+    In particular a nonexistent output can have a parent that aliases the source.
+    """
+    message='源、输出与报告必须彼此独立'
+    p,q=Path(p).absolute(),Path(q).absolute()
+    require(not p.is_relative_to(q) and not q.is_relative_to(p),message)
+    p,q=p.resolve(),q.resolve()
+    require(not p.is_relative_to(q) and not q.is_relative_to(p),message)
+    for origin,candidate in ((p,q),(q,p)):
+        try:identity=origin.stat()
+        except FileNotFoundError:continue
+        for ancestor in (candidate,*candidate.parents):
+            try:other=ancestor.stat()
+            except FileNotFoundError:continue
+            require(not os.path.samestat(identity,other),message)
 
 def stamp(p):
     t = p.lstat()
@@ -81,8 +96,9 @@ def discover(root, policy, hashes=False, previous=None, extra=None):
     reuse=0
     empty=[]
     cfg=load(policy)
-    keys={'level','entries','protect','retired','rebuildable','edges','unknown','web_root'}
+    keys={'level','entries','protect','retired','rebuildable','edges','unknown','web_root','cache_only'}
     require(isinstance(cfg,dict) and set(cfg)<=keys and cfg.get('level') in ['L1','L2','L3','L4'],'检查 policy 字段与等级')
+    require(type(cfg.get('cache_only', False)) is bool,'缓存模式无效')
     web=cfg.get('web_root','.')
     webdir=root if web=='.' else root/relative(web)
     require(webdir.is_dir() and webdir.resolve()==webdir,'网站根目录越界或不存在')
@@ -133,13 +149,25 @@ def discover(root, policy, hashes=False, previous=None, extra=None):
             continue
         if r['kind']!='file' or p.suffix.lower() not in types: continue
         timeline=mg.timeline(n)
-        if r['stamp'][2]>4*1024**2:
-            if timeline:blocks.add('时间线过大，需先导出可核对的依赖清单')
-            notes.append(n+' 文本过大，需人工补依赖');continue
-        try: text=p.read_text('utf-8')
+        ordinary=p.suffix.lower()=='.txt' and not timeline
+        if r['stamp'][2]>(16 if ordinary else 4)*1024**2:
+            issue=n+' 过大，请拆分副本核对引用或导出依赖清单后复查'
+            blocks.add(issue);notes.append(issue);continue
+        try:
+            rawtext=p.read_bytes()
+            try:
+                text=rawtext.decode('utf-8-sig')
+            except UnicodeError:
+                if not ordinary:raise
+                if rawtext.startswith((b'\\xff\\xfe',b'\\xfe\\xff')):
+                    text=rawtext.decode('utf-16')
+                else:
+                    text=rawtext.decode('gb18030')
+                    if text.encode('gb18030')!=rawtext:raise UnicodeError()
+            if '\\0' in text:raise UnicodeError()
         except UnicodeError:
-            if timeline:blocks.add('时间线无法解析')
-            notes.append(n+' 编码或二进制待核');continue
+            issue=n+' 编码或二进制待核，请用原软件导出 UTF-8 引用清单，保留源文件'
+            blocks.add(issue);notes.append(issue);continue
         if timeline:
             try:
                 if p.suffix.lower() in ('.json','.otio'):
@@ -157,8 +185,10 @@ def discover(root, policy, hashes=False, previous=None, extra=None):
                                 v=unquote(raw.strip().removeprefix('file://localhost').removeprefix('file://'))
                                 mg.collect(root,n,v,records,graph,blocks,related)
             except Exception:
-                blocks.add('时间线结构无法验证')
+                blocks.add(n+' 时间线结构无法验证，请用原软件核对媒体')
+        handled=html_media.inspect(root,webdir,n,text,records,graph,blocks,related)
         for raw in re.findall(r"""["'`(]([^"'\n\r`()]{1,512})["'`)]""",text):
+            if html_media.handled(raw,handled):continue
             v=unquote(raw.split('#')[0].split('?')[0].strip().removeprefix('file://'))
             if raw.startswith('file://localhost/'):v=unquote(raw[len('file://localhost'):])
             if len(v)>4096 or v.startswith(('data:', 'blob:')):continue
@@ -202,7 +232,7 @@ def discover(root, policy, hashes=False, previous=None, extra=None):
         else:state='旧版候选'
         via=current if n in current else protected
         r.update(state=state,via=via.get(n),reasons=lab,refs=sorted(back[n]),deps=sorted(graph[n]))
-        if r['kind']=='file' and (n in current or hashes and len(bysize[r['stamp'][2]])>1):
+        if r['kind']=='file' and ((n in current and (not cfg.get('cache_only') or n in cfg['entries'])) or hashes and len(bysize[r['stamp'][2]])>1):
             old=prior.get(n,{})
             if old.get('stamp')==r['stamp'] and re.fullmatch('[0-9a-f]{64}',old.get('sha','')):
                 r['sha']=old['sha'];reuse+=1
@@ -220,6 +250,10 @@ def scan(root,report,policy,hashes,previous=None):
     require(not report.exists(),'报告目录已存在')
     safety={}
     files,notes,groups,level=discover(root,policy,hashes,previous,safety)
+    policy_used=load(policy)
+    cost=capacity.estimate(files,policy_used)
+    cost['report_disk']=capacity.volume(report)
+    capacity.ensure(cost['report_disk'],cost['report_estimate'])
     report.mkdir(parents=True)
     rows=[];count=Counter();logical=Counter();seen=set();total=0;estimate=0;missing=0
     for i,(n,r) in enumerate(sorted(files.items()),1):
@@ -233,8 +267,10 @@ def scan(root,report,policy,hashes,previous=None):
     table(report/'inventory.csv','编号|相对路径|状态|逻辑字节|独占字节|上游入口或引用者|依据|全部直接引用线索|类型|链接数|SHA256',rows)
     if hashes:table(report/'duplicates.csv','哈希|路径|状态|字节',[(h,n,files[n]['state'],files[n]['stamp'][2]) for h,g in groups.items() if len(g)>1 for n in g])
     summary=dict(level=level,count=count,logical_bytes=logical,allocated_dedup_inode=total,candidate_known_private=estimate,candidate_unknown_private=missing,warnings=len(notes))
+    summary.update(space=cost,rules=capacity.rules(dict(level=level,policy=policy_used)))
     summary.update(blocked=safety['blocked'],delta=safety['delta'],external_count=len(safety['related']))
     table(report/'related.csv','引用入口|发现的关联路径|状态',safety['related'])
+    summary['notice_index']=notices.index(dict(root=str(root),files=files,safety=safety,notes=notes),report,table)
     write(report/'summary.json',summary);write(report/'warnings.json',notes)
-    write(report/'audit.json',dict(root=str(root),level=level,policy=load(policy),files=files,notes=notes,safety=safety))
+    write(report/'audit.json',dict(root=str(root),level=level,policy=policy_used,files=files,notes=notes,safety=safety))
     print(json.dumps(summary,ensure_ascii=False))

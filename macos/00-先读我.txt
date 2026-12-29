@@ -1,7 +1,9 @@
-ARILIEN 项目清理助手  /  macOS 1.0.0
+ARILIEN 项目清理助手  /  macOS 1.0.3
+
+03 智能预览先看文件大小和已知缓存路径，达到门槛再查依赖。11 是强制深度只读检查。两种方式都不移动文件。历史提示按组显示，正在使用的备份单列。HTML 路径未解析时先复核，引用条数不等于文件丢失数。默认 64 MiB，可在相应脚本目录上一级的 settings.json 调整 screen_min_mib。
 
 第一次使用建议先预览
-打开 DMG 中的 Arilien Cleanup，选择“预览”，指定一个项目。记录会写到 Codex 用户目录下的 arilien-space/previews，不改项目文件。大文件清单只用于盘点。
+打开 DMG 中的 Arilien Cleanup，选择“预览”，指定一个项目。记录会写到 Codex 用户目录下的 arilien-space/reports，不改项目文件。大文件清单只用于盘点。
 
 安装
 图形版支持 macOS 13 及以上的 Apple 芯片和 Intel Mac。需要可用的 Python 3.9 或更新版本，安装后在 Codex 中使用。没有额外 Python 依赖，不需要 sudo。开发者没有为这个版本做 Apple 公证。如果系统阻止打开，请勿关闭安全保护。也可下载脚本 ZIP，核对来源及代码后，从终端进入解压目录运行以下命令。
@@ -9,7 +11,7 @@ ARILIEN 项目清理助手  /  macOS 1.0.0
 python3 -I -B -S setup.py test
 python3 -I -B -S setup.py install
 
-安装前会在临时目录生成样例并验证移动和恢复，模拟废纸篓与个人废纸篓隔离。安装目录默认为 ~/.codex/skills/arilien-project-cleanup。设置过 CODEX_HOME 时以它为准。已有不同版本会停下，不覆盖。成功后新开 Codex 会话。
+安装前会在临时目录生成样例并验证移动和恢复，模拟废纸篓与个人废纸篓隔离。安装目录默认为 ~/.agents/skills/arilien-project-cleanup。使用非默认 CODEX_HOME 时优先该目录的 skills，已有旧版安装则沿用其目录。已有不同版本会停下，不覆盖。成功后新开 Codex 会话。
 
 常用说法
 “用 $arilien-project-cleanup 看看这个项目能省多少，先列清单。”
@@ -29,3 +31,11 @@ python3 -I -B -S setup.py install
 
 脚本版另有 01-SelfTest、02-Install、03-Preview 三个入口。可按需运行，不必重复安装。
 源码和更新见 https://github.com/huanghaodong4/arilien-project-cleanup
+
+以下编号对应脚本 ZIP。图形版提供检查技能、升级、完整统计和预览关闭。
+01 自测只使用临时样例，不验证你的实际工程。02 新装不会自动开启空间记录。
+07 只读预览停用监控会影响的命令。确认后用 06 停用，安装目录已经移走也可执行。
+08 检查本机 Codex CLI 是否发现且启用了唯一一份本 Skill。只请求技能列表，无需模型额度。未装 CLI 时请在使用的客户端新开会话，检查技能名和路径。
+09 手动完整统计一个本地项目。05 区分当前配置、历史事件、失败原因和手动结果。触发器信任状态由你在客户端确认。
+10 只用于从官方 1.0.0、1.0.1 或 1.0.2 升级。原程序改名备份，沿用 settings.json。程序文件有定制会停止。使用自定义目录时从相同环境启动。保留旧报告、暂存文件和备份。
+使用前请阅读 arilien-project-cleanup/references/recovery.md。复制前看预算，报告本身会占空间。遇到冲突或中断，先让助手只读核对，保留全部现场，别重跑移入。

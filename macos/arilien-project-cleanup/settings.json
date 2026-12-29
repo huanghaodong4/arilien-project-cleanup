@@ -1,4 +1,5 @@
 {
+  "screen_min_mib": 64,
   "enabled": true,
   "notify": true,
   "free_gb": [60, 30, 15],

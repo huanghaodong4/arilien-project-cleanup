@@ -20,6 +20,7 @@ struct Installer: App {
 
 struct Panel: View {
     @State private var mode = 0
+    @State private var upgrading = false
     @State private var running = false
     @State private var result = "可以先选一个项目只读预览。安装不会自动开启空间监控。"
     @State private var failed = false
@@ -33,7 +34,7 @@ struct Panel: View {
                     .frame(width:62,height:62).background(accent,in: RoundedRectangle(cornerRadius:16))
                 VStack(alignment:.leading,spacing:5) {
                     Text("项目清理助手").font(.system(size:25,weight:.semibold))
-                    Text("ARILIEN   /   Codex Skill   /   1.0.0").font(.system(size:12,design:.monospaced)).foregroundStyle(.secondary)
+                    Text("ARILIEN   /   Codex Skill   /   1.0.3").font(.system(size:12,design:.monospaced)).foregroundStyle(.secondary)
                 }
                 Spacer()
                 Label("默认只读",systemImage:"lock.fill").font(.system(size:12,weight:.medium))
@@ -46,26 +47,33 @@ struct Panel: View {
                     Text("安装到当前用户的 Codex").font(.headline)
                     Text("先在临时目录验证移动和恢复。自测通过后再安装。已有不同版本会保留，安装无需管理员权限。")
                     HStack {
+                        Button("备份并升级旧版") { upgrading=true }
+                            .alert("备份并升级原安装？",isPresented:$upgrading) {
+                                Button("取消",role:.cancel) {}
+                                Button("确认升级") { perform("upgrade") }
+                            } message: {
+                                Text("只支持原版程序。原安装将改名保留，沿用个人设置，不改动监控和历史清单。")
+                            }
+                        Button("检查技能") { perform("discover") }
                         Button("仅运行自测") { perform("test") }
                         Spacer()
                         Button("自测并安装") { perform("install") }.buttonStyle(.borderedProminent).tint(accent)
                     }
                 } else if mode==1 {
                     Text("查看项目占用").font(.headline)
-                    Text("请选择单个本地项目。报告保存在项目外，不会移动文件。大文件仅供查看，清理需另行确认。")
-                    HStack { Spacer()
-                        Button("选择项目文件夹…") {
-                            let dialog = NSOpenPanel()
-                            dialog.canChooseDirectories=true
-                            dialog.canChooseFiles=false
-                            dialog.allowsMultipleSelection=false
-                            if dialog.runModal() == .OK, let url = dialog.url { perform("preview",url.path) }
-                        }.buttonStyle(.borderedProminent).tint(accent)
+                    Text("智能预览先看大小，达到门槛再核对引用。也可直接深查。两项都只读，报告存在项目外。")
+                    HStack {
+                        Button("手动完整统计…") { chooseProject("full") }
+                        Spacer()
+                        Button("深度只读…") { chooseProject("deep") }
+                        Button("智能预览…") { chooseProject("preview") }
+                            .buttonStyle(.borderedProminent).tint(accent)
                     }
                 } else {
                     Text("可选的本地空间提醒").font(.headline)
                     Text("开启后会备份现有配置，添加两条 Codex 触发器。请在 Codex 亲自审核。监控不移动文件。")
                     HStack {
+                        Button("预览关闭") { perform("disable-preview") }
                         Button("查看记录") { perform("status") }
                         Spacer()
                         Button("关闭监控") { perform("disable") }
@@ -86,6 +94,14 @@ struct Panel: View {
         }.padding(.horizontal,32).padding(.top,36).padding(.bottom,24)
     }
 
+    func chooseProject(_ action:String) {
+        let dialog=NSOpenPanel()
+        dialog.canChooseDirectories=true
+        dialog.canChooseFiles=false
+        dialog.allowsMultipleSelection=false
+        if dialog.runModal() == .OK, let url=dialog.url { perform(action,url.path) }
+    }
+
     func perform(_ action:String,_ path:String?=nil) {
         guard !running,let resources=Bundle.main.resourceURL else { return }
         let dir=resources.appendingPathComponent("Payload")
@@ -99,6 +115,10 @@ struct Panel: View {
             task.executableURL=URL(fileURLWithPath:python)
             task.arguments=["-I","-B","-S","-X","utf8",dir.appendingPathComponent("setup.py").path,action]+(path.map{[$0]} ?? [])
             task.currentDirectoryURL=dir
+            var env=ProcessInfo.processInfo.environment
+            let home=FileManager.default.homeDirectoryForCurrentUser.path
+            env["PATH"]=(env["PATH"] ?? "/usr/bin:/bin")+":/opt/homebrew/bin:/usr/local/bin:"+home+"/.local/bin"
+            task.environment=env
             task.standardOutput=pipe; task.standardError=pipe
             task.standardInput=FileHandle.nullDevice
             do {

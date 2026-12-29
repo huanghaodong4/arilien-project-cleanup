@@ -6,6 +6,7 @@ sys.path.insert(0,str(SOURCE/'scripts'))
 import winio as win
 from winio import must
 import selftest
+import integration as ui, installation
 
 def files(folder):
     result={}
@@ -13,39 +14,18 @@ def files(folder):
         for n in ds+fs:
             p=Path(d)/n
             must(not win.unsafe(p.lstat()),'安装目录中发现重定向')
-            if p.is_file():result[p.relative_to(folder).as_posix()]=hashlib.sha256(p.read_bytes()).hexdigest()
+            if p.is_file():
+                must(p.stat().st_nlink==1,'拒绝多重链接安装文件')
+                result[p.relative_to(folder).as_posix()]=hashlib.sha256(p.read_bytes()).hexdigest()
     return result
 
-def merge(doc,cmd,enabled):
-    hooks=doc.setdefault('hooks',{})
-    must(isinstance(hooks,dict),'hooks 格式不兼容')
-    changed=False
-    for event in ('UserPromptSubmit','Stop'):
-        rows=hooks.setdefault(event,[]) if enabled else hooks.get(event,[])
-        must(isinstance(rows,list),'事件配置格式不兼容')
-        mine={'hooks':[{'type':'command','command':cmd,'timeout':5}]}
-        variants=[{'hooks':[dict(mine['hooks'][0],command=prefix+cmd[cmd.index(' -I '):])]} for prefix in ('py.exe -3','python.exe')]
-        if enabled:
-            if any(item in rows for item in variants):continue
-            existing=[v for row in rows for v in row.get('hooks',[]) if v.get('command')==cmd]
-            if not existing:
-                rows.append(mine);changed=True
-        else:
-            for item in variants:
-                if item in rows:rows.remove(item);changed=True
-    return changed
-
 def hooks(base,target,enabled):
-    runner=win.checked(target/'scripts/run.py')
-    must(not any(c in str(runner) for c in '&|%!"$^\r\n`<>'),'安装路径含命令行特殊字符，监控未改动')
-    prefix='py.exe -3' if shutil.which('py.exe') else 'python.exe'
-    cmd=prefix+' -I -B -S -X utf8 "'+str(runner)+'" monitor hook'
     path=win.checked(base/'hooks.json',missing=True)
     if path.exists():must(path.is_file() and path.stat().st_nlink==1,'拒绝写入链接配置')
     old=path.read_bytes() if path.exists() else None
     doc=json.loads(old.decode('utf-8-sig')) if old is not None else {}
     must(isinstance(doc,dict),'hooks.json 格式错误')
-    if not merge(doc,cmd,enabled):
+    if not ui.edit(doc,base,target,enabled):
         print('无须修改监控配置。');return
     if old is not None:
         copy=base/('hooks.before-arilien-'+uuid.uuid4().hex[:12]+'.json.bak')
@@ -60,8 +40,18 @@ def hooks(base,target,enabled):
 
 def install(base,op):
     base=win.checked(base,missing=True)
-    target=win.checked(base/'skills'/SOURCE.name,missing=True)
-    if op in ('enable','disable'):
+    if op=='disable-preview':return ui.preview_off(base)
+    if op=='disable':return hooks(base,None,False)
+    if op in ('status','full'):
+        import monitor
+        if op=='full':
+            return monitor.full_scan(input('本地项目文件夹绝对路径 > ').strip().strip('"'))
+        sys.argv=[sys.argv[0],'status','--all']
+        return monitor.entry()
+    target=ui.choose(base)
+    if op=='discover':return installation.discover(base,target)
+    if op=='upgrade':return installation.upgrade(target,SOURCE,files,selftest.main)
+    if op=='enable':
         must(target.is_dir(),'请先完成安装')
         if op=='enable':
             left,right=files(SOURCE),files(target)
@@ -72,8 +62,9 @@ def install(base,op):
     must(op=='install','未知操作')
     print('开始本机隔离自测。测试文件仅写入用户目录下新建的临时项目。')
     selftest.main()
+    base.mkdir(parents=True,exist_ok=True)
     if target.exists():
-        must(files(target)==files(SOURCE),'已有同名 Skill，未覆盖。请先核对已有版本。')
+        must(installation.fingerprint(files(target))==installation.fingerprint(files(SOURCE)),'已有同名 Skill，未覆盖。请先核对已有版本。')
         print('已安装同一版本。');return
     target.parent.mkdir(parents=True,exist_ok=True)
     temp=target.parent/('arilien-install-'+uuid.uuid4().hex)
@@ -81,7 +72,7 @@ def install(base,op):
     shutil.copytree(SOURCE,temp)
     must(files(temp)==original,'复制验证失败')
     os.rename(temp,target)
-    print('安装完成',target,'。新开 Codex 会话使用。监控默认未开启。')
+    print('复制完成，请运行 08-CheckSkill.cmd 验证客户端发现',target,'。新开 Codex 会话使用。监控默认未开启。')
 
 if __name__=='__main__':
     try:
