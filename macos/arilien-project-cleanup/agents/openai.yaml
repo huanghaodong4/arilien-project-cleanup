@@ -1,0 +1,6 @@
+interface:
+  display_name: "项目空间管理与归档"
+  short_description: "记录项目增长和会话大小，按阈值提醒，核对工程依赖并按确认清单清理或恢复"
+  default_prompt: "用 $arilien-project-cleanup 先看近期空间增长和可回收量，列出对当前工程的影响，暂不移动文件。"
+policy:
+  allow_implicit_invocation: true

@@ -1,0 +1,207 @@
+"""Read-only inventory, dependency closure and a conservative review table."""
+import media_guard as mg
+import winio as win
+import csv, ctypes, hashlib, json, os, re, stat, struct, sys
+from pathlib import Path
+from collections import defaultdict, deque, Counter
+from urllib.parse import unquote
+
+def require(value, why):
+    if not value:
+        raise ValueError(str(why))
+
+def digest(p):
+    h = hashlib.sha256()
+    with p.open('rb') as src:
+        for b in iter(lambda: src.read(2**20), b''):
+            h.update(b)
+    return h.hexdigest()
+
+def load(p):
+    return json.loads(p.read_text(encoding='utf-8-sig'))
+
+def write(p, obj):
+    with p.open('x', encoding='utf-8') as f:
+        json.dump(obj, f, ensure_ascii=False, indent=1)
+        f.flush()
+        os.fsync(f.fileno())
+
+def table(p, titles, rows):
+    def safe(x):
+        return "'"+x if isinstance(x,str) and x.lstrip().startswith(('=', '+', '-', '@')) else x
+    with p.open('x', encoding='utf-8-sig', newline='') as f:
+        w = csv.writer(f)
+        w.writerow(titles.split('|'))
+        w.writerows([safe(x) for x in r] for r in rows)
+
+def relative(s):
+    require(isinstance(s,str) and s and not s.startswith('/') and
+            all(win.valid_part(part) for part in s.split('/')),'无效相对路径 '+repr(s))
+    return s
+
+def rootdir(p):
+    return win.guard_project(Path(p).expanduser().absolute())
+
+def separate(p,q):
+    require(not p.is_relative_to(q) and not q.is_relative_to(p), '源、输出与报告必须彼此独立')
+
+def stamp(p):
+    t = p.lstat()
+    return [t.st_dev, t.st_ino, t.st_size, t.st_mtime_ns, t.st_nlink, t.st_mode, t.st_ctime_ns]
+
+def walk(root):
+    device=root.stat().st_dev
+    pending=[root]
+    while pending:
+        here=pending.pop()
+        require(not win.unsafe(here.lstat()),'目录已变为链接')
+        for p in sorted(here.iterdir()):
+            t=p.lstat()
+            n=relative(p.relative_to(root).as_posix())
+            if not win.unsafe(t):
+                require(t.st_dev==device,'跨卷路径 '+n)
+                if stat.S_ISDIR(t.st_mode):
+                    pending.append(p);continue
+            yield n,p,t
+
+def discover(root, policy, hashes=False, previous=None, extra=None):
+    prior={}
+    if previous is not None:
+        earlier=load(Path(previous)/'audit.json')
+        require(earlier['root']==str(root),'旧报告属于其他项目')
+        prior=earlier['files']
+    if extra is None:extra={}
+    reuse=0
+    empty=[]
+    cfg=load(policy)
+    keys={'level','entries','protect','retired','rebuildable','edges','unknown','web_root'}
+    require(isinstance(cfg,dict) and set(cfg)<=keys and cfg.get('level') in ['L1','L2','L3','L4'],'检查 policy 字段与等级')
+    web=cfg.get('web_root','.')
+    webdir=root if web=='.' else root/relative(web)
+    win.checked(webdir)
+    require(webdir.is_dir() and webdir.resolve()==webdir,'网站根目录越界或不存在')
+    records={}; graph=defaultdict(set); back=defaultdict(set); notes=[]; bysize=defaultdict(list)
+    for name,p,t in walk(root):
+        kind='file' if stat.S_ISREG(t.st_mode) and not win.unsafe(t) else 'skip'
+        alloc=win.allocated(p) if kind=='file' else None
+        records[name]=dict(kind=kind,stamp=stamp(p),allocated=alloc or 0,private=alloc if t.st_nlink==1 else None)
+        if kind=='file':bysize[t.st_size].append(name)
+    index={n.casefold():n for n in records}
+    require(len(index)==len(records),'存在忽略大小写后的路径冲突')
+    def expand(key, skip_empty=False):
+        relative(key)
+        if key in records:return [key]
+        matches=[n for n in records if n.startswith(key+'/')]
+        if (not matches and skip_empty and previous is not None and
+                win.checked(root/key,missing=True) and
+                (root/key).is_dir() and (root/key).resolve()==root/key and
+                any(v.startswith(key+'/') for v in prior)):
+            empty.append(key)
+            return []
+        require(matches,'未找到路径 '+key)
+        return matches
+    labels=defaultdict(dict)
+    for group in ('entries','protect','retired','rebuildable','unknown'):
+        rules=cfg.get(group,{})
+        require(isinstance(rules,dict),group)
+        for pat,why in rules.items():
+            require(isinstance(why,str) and why.strip(),pat+' 缺说明')
+            for n in expand(pat,group in ('retired','rebuildable')):labels[n][group]=why
+    blocks,related=mg.inspect(root,records,labels)
+    for src,targets in cfg.get('edges',{}).items():
+        require(src in records and isinstance(targets,list),'检查依赖源 '+src)
+        for dst in targets: graph[src].update(expand(dst))
+    types={'.xml','.fcpxml','.ffconcat','.edl','.otio','.m3u8','.txt','.yaml','.js','.ts','.jsx','.tsx','.mjs','.cjs','.json','.gltf','.py','.html','.htm','.css','.xml','.svg','.vue','.sh','.toml','.yml','.yaml'}
+    for n,r in records.items():
+        p=root/n
+        if r['kind']!='file' or p.suffix.lower() not in types: continue
+        timeline=mg.timeline(n)
+        if r['stamp'][2]>4*1024**2:
+            blocks.add('引用描述文件过大，需先导出依赖清单')
+            notes.append(n+' 文本过大，需人工补依赖');continue
+        try: text=p.read_text('utf-8-sig')
+        except UnicodeError:
+            blocks.add('引用描述文件编码无法读取')
+            notes.append(n+' 编码或二进制待核');continue
+        if timeline:
+            try:
+                if p.suffix.lower() in ('.json','.otio'):
+                    parsed=json.loads(text)
+                    require(isinstance(parsed,(list,dict)), '非结构化时间线')
+                    # Decode escaped JSON paths before analysing references.
+                    text=json.dumps(parsed, ensure_ascii=False)
+                if p.suffix.lower() in ('.xml','.fcpxml'):
+                    import xml.etree.ElementTree as ET
+                    if '<!ENTITY' in text:raise ValueError('需要原软件核查')
+                    doc=ET.fromstring(text)
+                    for node in doc.iter():
+                        for raw in list(node.attrib.values())+[node.text or '']:
+                            if len(raw)<4096:
+                                v=unquote(raw.strip().removeprefix('file://localhost').removeprefix('file://'))
+                                mg.collect(root,n,v,index,graph,blocks,related,webdir)
+            except Exception:
+                blocks.add('时间线结构无法验证')
+        for raw in re.findall(r"""["'`(]([^"'\n\r`()]{1,512})["'`)]""",text):
+            v=unquote(raw.split('#')[0].split('?')[0].strip().removeprefix('file://'))
+            if raw.startswith('file://localhost/'):v=unquote(raw[len('file://localhost'):])
+            if len(v)>4096 or v.startswith(('data:', 'blob:')):continue
+            mg.collect(root,n,v,index,graph,blocks,related,webdir)
+    for n,targets in graph.items():
+        for t in targets:back[t].add(n)
+    def reach(seed):
+        via={n:None for n in seed};todo=deque(via)
+        while todo:
+            n=todo.popleft()
+            for t in sorted(graph[n]):
+                if t not in via:via[t]=n;todo.append(t)
+        return via
+    current=reach(n for n in records if 'entries' in labels[n])
+    protected=reach(n for n,r in records.items() if set(labels[n])&{'protect','unknown','link','protected_asset'} or
+                    r['kind']!='file' or r['stamp'][4]!=1 or not set(labels[n])&{'retired','rebuildable'} or
+                    '.git' in Path(n).parts or '$Recycle.Bin' in Path(n).parts)
+    groups=defaultdict(list)
+    for n,r in records.items():
+        lab=labels[n]
+        if n in current:state='实需'
+        elif 'unknown' in lab:state='待核'
+        elif n in protected:state='保护' if (lab or protected[n] or r['stamp'][4]!=1 or r['kind']!='file') else '待核'
+        elif 'rebuildable' in lab:state='可再生候选'
+        else:state='旧版候选'
+        via=current if n in current else protected
+        r.update(state=state,via=via.get(n),reasons=lab,refs=sorted(back[n]),deps=sorted(graph[n]))
+        if r['kind']=='file' and (n in current or hashes and len(bysize[r['stamp'][2]])>1):
+            old=prior.get(n,{})
+            if old.get('stamp')==r['stamp'] and re.fullmatch('[0-9a-f]{64}',old.get('sha','')):
+                r['sha']=old['sha'];reuse+=1
+            else:r['sha']=digest(root/n)
+            if hashes:groups[r['sha']].append(n)
+        require(stamp(root/n)==r['stamp'],'扫描时发生变化 '+n)
+    same=sum(prior.get(n,{}).get('stamp')==r['stamp'] for n,r in records.items())
+    extra.update(schema=mg.VERSION,blocked=sorted(blocks),related=sorted(related),empty_rules=empty,
+        delta={'same':same,'added':len(records.keys()-prior.keys()),'removed':len(prior.keys()-records.keys()),
+        'modified':len(prior.keys()&records.keys())-same,'reused_sha':reuse} if previous is not None else None)
+    return records,notes,groups,cfg['level']
+
+def scan(root,report,policy,hashes,previous=None):
+    root=rootdir(root);report=win.checked(report.absolute(),missing=True);separate(root,report)
+    require(not report.exists(),'报告目录已存在')
+    safety={}
+    files,notes,groups,level=discover(root,policy,hashes,previous,safety)
+    report.mkdir(parents=True)
+    rows=[];count=Counter();logical=Counter();seen=set();total=0;estimate=0;missing=0
+    for i,(n,r) in enumerate(sorted(files.items()),1):
+        r['id']=i;st=r['stamp'];k=r['state'];count[k]+=1;logical[k]+=st[2]
+        key=tuple(st[:2]) if st[1] else n
+        if key not in seen:seen.add(key);total+=r['allocated']
+        if k.endswith('候选'):
+            if r['private'] is None:missing+=1
+            else:estimate+=r['private']
+        rows.append([i,n,k,st[2],r['private'],r['via'],' | '.join(r['reasons'].values()),' | '.join(r['refs']),r['kind'],st[4],r.get('sha','')])
+    table(report/'inventory.csv','编号|相对路径|状态|逻辑字节|分配字节估计|上游入口或引用者|依据|全部直接引用线索|类型|链接数|SHA256',rows)
+    if hashes:table(report/'duplicates.csv','哈希|路径|状态|字节',[(h,n,files[n]['state'],files[n]['stamp'][2]) for h,g in groups.items() if len(g)>1 for n in g])
+    summary=dict(level=level,count=count,logical_bytes=logical,allocated_dedup_inode=total,candidate_known_private=estimate,candidate_unknown_private=missing,warnings=len(notes))
+    summary.update(blocked=safety['blocked'],delta=safety['delta'],external_count=len(safety['related']))
+    table(report/'related.csv','引用入口|发现的关联路径|状态',safety['related'])
+    write(report/'summary.json',summary);write(report/'warnings.json',notes)
+    write(report/'audit.json',dict(root=str(root),level=level,policy=load(policy),files=files,notes=notes,safety=safety))
+    print(json.dumps(summary,ensure_ascii=False))

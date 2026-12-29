@@ -1,0 +1,13 @@
+{
+  "enabled": true,
+  "notify": true,
+  "free_gb": [60, 30, 15],
+  "project_daily_growth_gb": 5,
+  "session_gb": [2, 5],
+  "memory_pressure_minutes": 2,
+  "cooldown_hours": 24,
+  "history_days": 30,
+  "rescan_seconds": 300,
+  "scan_budget_ms": 180,
+  "max_entries": 40000
+}

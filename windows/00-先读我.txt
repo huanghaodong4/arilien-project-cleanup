@@ -1,0 +1,71 @@
+﻿ARILIEN 项目清理助手  |  Windows 试用版 1.0
+
+先看清单，自己决定。默认不移动文件。暂存能撤回，仍占原磁盘空间。
+
+【第一次使用】
+
+1. 适用于 Windows 10/11 上的原生 CPython 3.12 或更新版本。先将整个 ZIP 解压到普通本地文件夹。
+   不要直接从压缩包内运行。无需管理员权限、付费 API、额外 Python 包或后台服务。
+   如果系统缺少 Python，在 https://www.python.org/downloads/windows/ 安装，确保 py -3 或 python 能启动 3.12 以上版本。
+   这是本地脚本包，未签名。仅运行你信任且已核对来源的副本，无需降低系统安全设置。
+2. 只想看看效果，双击 03-Preview.cmd，粘贴一个本地项目文件夹的完整路径。
+   示例  D:\视频项目\作品一
+   它会读取项目信息，显示容量和大文件，把报告写到用户的 Codex 数据目录。源工程不会被修改。
+3. 单独体验安全检查可双击 01-SelfTest.cmd。只生成小型临时样例，在用户主目录下模拟移入和撤回，
+   结束时移除该次临时测试目录。没有使用你的真实工程。
+4. 想在 Codex 里用，双击 02-Install.cmd。它会先自动自测，通过才安装到当前用户的 skills 目录。
+   需要已安装 Codex 才能在对话中使用。重新开启会话，输入下方的话。若出现同名但不同版本，程序会停下，不覆盖。
+   需要反馈问题时保留报错文字，遮挡用户名和私密路径。不要发送工程原件、密钥或完整台账。
+
+【在 Codex 里直接说】
+
+  用 $arilien-project-cleanup 看这个项目有哪些文件可以清理，只列清单。
+  我想继续改剪和原画质重出，帮我验证可重建项，把所有选项放在一起，先不移动。
+  只把刚才这张清单的推荐项移入撤回区。
+  撤回刚才这一批，保留同名新文件。
+
+清单列出大文件不代表推荐移走。只看生成的报告不能直接执行。
+快捷推荐仅限已检查源码、能在内存重新编译的 Python 字节码缓存。其他重建项和旧版需单独验证。
+剪辑原片、字幕、代理和不透明工程默认保护。不能验证时保留。没有自动批量清理视频素材的按钮。
+一张清单只执行一次。是否同意由你明确告诉助手，脚本本身不会验证说话人身份。
+Windows 版只向当前项目同级新建的 Arilien-Recovery-随机编号 文件夹移入已选文件。
+例如项目 D:\视频项目\作品一，暂存目录在 D:\视频项目\Arilien-Recovery-…。
+这是同盘撤回区，独立于 Windows 回收站。同盘暂存本身不会腾出容量，也不会自动清空。
+请保留回执、报告、原目录和撤回区。不要改名或删除。原位置已有新文件则停止恢复。
+本工具不提供永久删除。暂存区和回执无法代替独立备份。
+仅支持本地固定磁盘，暂存和恢复要求 NTFS。网络盘、外接可移动卷、目录联接、同步区、
+云占位文件、硬链接、文件占用、超长路径和权限不足都可能导致跳过或停止。不要提权强行处理。
+不要把这套 Windows 工具用于恢复 Mac 的旧批次。
+
+【可选的空间提醒】
+
+安装本身不添加自动触发器。想启用再双击 04-EnableMonitor.cmd。
+如果已有 hooks.json，写入前备份。只添加 UserPromptSubmit 和 Stop 对应的本工具命令。
+请自行审阅这两条命令，确认指向已安装的 arilien-project-cleanup\scripts\run.py monitor hook。
+未审核或客户端不支持 hooks 时，可能没有自动记录。不要批量信任不认识的命令。
+在普通项目中发一条消息并等回复结束，双击 05-MonitorStatus.cmd 检查 last_sample 和 last_hook。
+没有记录时先检查当前用户、Codex 的审核状态、Python 版本以及本地磁盘权限。
+双击 06-DisableMonitor.cmd 关闭本工具的触发器。已记录的数据和已有其他命令保留。
+
+默认目录为 %USERPROFILE%\.codex，设置过 CODEX_HOME 就使用该目录。
+  skills\arilien-project-cleanup\settings.json      可调阈值
+  arilien-space-windows\ledger.json                 本机统计
+  arilien-space-windows\reports                      快捷报告
+
+默认磁盘提醒阈值为 60、30、15 GB。项目当日增长 5 GB，会话大小 2、5 GB。
+同级提醒冷却 24 小时，历史保留 30 天。Windows 物理内存负载达到 85% 或 95% 记录为不同提醒等级，
+多次触发才提醒。日常记录为有限时长的抽查，项目未扫完会显示状态。阈值不授权移动文件。
+监控只保存项目路径、文件大小统计、会话标识摘要和时间等，不保存提示词正文。
+清单和报告含本地路径，不要把自己的报告或 .codex 目录转发给别人。
+卸载时先关闭监控，确认不需要继续用本工具找回暂存文件，再移走本工具的安装目录。保留回执和撤回区。
+
+【测试边界】
+
+打包前已在 Mac 上完成兼容逻辑测试。Windows 文件句柄、真实 NTFS、权限、卷类型、
+内存接口和 Codex 触发器没有在 Windows 实机验收。安装时的自测会走真实 Windows 文件接口，
+但不代替对真实工程的独立重出验证，也不会自动授信触发器。
+
+更详细的助手命令见 arilien-project-cleanup\references\operations.md。
+Windows 接口参考
+https://learn.microsoft.com/en-us/windows/win32/api/winbase/ns-winbase-file_rename_info
+https://learn.microsoft.com/en-us/windows/win32/api/fileapi/nf-fileapi-createfilew

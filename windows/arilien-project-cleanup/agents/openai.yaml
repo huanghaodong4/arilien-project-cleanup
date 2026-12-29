@@ -1,0 +1,6 @@
+interface:
+  display_name: "项目清理助手 · Windows"
+  short_description: "查看本地占用与剪辑依赖，按本次选择暂存，凭回执撤回"
+  default_prompt: "用 $arilien-project-cleanup 查看当前项目，先列清单，不移动文件。"
+policy:
+  allow_implicit_invocation: true

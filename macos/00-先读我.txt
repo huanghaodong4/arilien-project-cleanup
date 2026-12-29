@@ -1,0 +1,31 @@
+ARILIEN 项目清理助手  /  macOS 1.0.0
+
+第一次使用建议先预览
+打开 DMG 中的 Arilien Cleanup，选择“预览”，指定一个项目。记录会写到 Codex 用户目录下的 arilien-space/previews，不改项目文件。大文件清单只用于盘点。
+
+安装
+图形版支持 macOS 13 及以上的 Apple 芯片和 Intel Mac。需要可用的 Python 3.9 或更新版本，安装后在 Codex 中使用。没有额外 Python 依赖，不需要 sudo。开发者没有为这个版本做 Apple 公证。如果系统阻止打开，请勿关闭安全保护。也可下载脚本 ZIP，核对来源及代码后，从终端进入解压目录运行以下命令。
+
+python3 -I -B -S setup.py test
+python3 -I -B -S setup.py install
+
+安装前会在临时目录生成样例并验证移动和恢复，模拟废纸篓与个人废纸篓隔离。安装目录默认为 ~/.codex/skills/arilien-project-cleanup。设置过 CODEX_HOME 时以它为准。已有不同版本会停下，不覆盖。成功后新开 Codex 会话。
+
+常用说法
+“用 $arilien-project-cleanup 看看这个项目能省多少，先列清单。”
+“我还要返修和原画质重出。验证后把可以移入废纸篓的分组列出来。”
+“只移这次的推荐项。”
+“撤回刚才那批，保留新文件。”
+
+边界
+预览和监控不会移动资料。清理依赖明确授权、独立验证和核对文件占用。原片、代理、字幕、剪辑工程、外部引用与不可判定文件默认保留。不能验证就暂缓。仅支持同卷移入当前用户废纸篓，要求可以访问该目录。先重开项目，核对链接和实际导出。不要为清理强行关闭应用或扩大权限。
+移入废纸篓一般不释放空间。本工具没有永久删除命令。撤回需要原回执与已移动文件，清空废纸篓后回执不能恢复内容。不能替代备份。
+
+空间提醒可选
+安装不会自动注册监控。要开启可在安装器中选择“空间监控”，或使用脚本包的 04-EnableMonitor.command。它会先备份旧的 hooks.json，再合并两类触发器。请自己在 Codex 审核新增的 UserPromptSubmit 和 Stop 命令，只信任已检查的 monitor.py。
+在项目里发一条消息并等回复结束，再用“查看记录”或 05-MonitorStatus.command 检查最近记录时间。没有记录时不要假定已生效。
+默认阈值和冷却时间可在已安装 Skill 的 settings.json 里调整。记录在 Codex 用户目录的 arilien-space 中，包括本地路径、容量和时间。不要公开台账、个人清单、回执或自己的 .codex 目录。
+卸载前先在同一环境关闭监控，并确认没有待撤回的批次。关闭监控可用 06-DisableMonitor.command。手工移走本 Skill 的安装目录即可。旧回执和统计不会自动清空。
+
+脚本版另有 01-SelfTest、02-Install、03-Preview 三个入口。可按需运行，不必重复安装。
+源码和更新见 https://github.com/huanghaodong4/arilien-project-cleanup
