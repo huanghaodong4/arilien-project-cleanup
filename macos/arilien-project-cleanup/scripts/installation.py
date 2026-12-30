@@ -9,6 +9,12 @@ V101=('4694637ab09a7a95fac76fd71b8f79cef1f88d059c8628ae536b01c94d4e8bf1', '79838
 
 V102='6d1ed265a051460c19effa681c85c877727badb82c8e1398be390bcb0d4a82f0'
 
+V103='9ff5ab3c338d3bf1b61a5ebee09a2f39421a29e4edbe9acc171f49b47bbc9089'
+
+V110='dc40f13225bbe09768d8d95a07d564256d38d5b1eac85b993ad97a901c06c036'
+
+V120='cc47df96924ca11a0f141cd3bfd30987dd94387fda18147f144bdffb6e3785f7'
+
 def fingerprint(files):
     keep={k:v for k,v in files.items() if k!='settings.json'}
     return hashlib.sha256(json.dumps(keep,sort_keys=True).encode()).hexdigest()
@@ -25,11 +31,11 @@ def rename(source,dest):
 def upgrade(target,source,files,test):
     original=files(target) if target.is_dir() else {}
     key=fingerprint(original)
-    if key not in (LEGACY,*V101,V102):
-        raise ValueError('仅支持从未改动程序文件的官方 1.0.0、1.0.1 或 1.0.2 升级，其他版本保持原样')
+    if key not in (LEGACY,*V101,V102,V103,V110,V120):
+        raise ValueError('仅支持从未改动程序文件的官方 1.0.0、1.0.1、1.0.2、1.0.3、1.1.0 或 1.2.0 升级，其他版本保持原样')
     settings=ui.guard(target/'settings.json')
     ui.read(settings)
-    version='1.0.0' if key==LEGACY else '1.0.2' if key==V102 else '1.0.1'
+    version='1.2.0' if key==V120 else '1.1.0' if key==V110 else '1.0.3' if key==V103 else '1.0.0' if key==LEGACY else '1.0.2' if key==V102 else '1.0.1'
     test()
     parent=target.parent.parent
     backup=ui.guard(parent/('arilien-backup-'+version+'-'+uuid.uuid4().hex[:12]))
@@ -69,7 +75,7 @@ def discover(base,target):
             child.stdin.flush()
         try:
             timer.start()
-            send(id=1,method='initialize',params=dict(clientInfo=dict(name='arilien_check',version='1.0.3')))
+            send(id=1,method='initialize',params=dict(clientInfo=dict(name='arilien_check',version='1.3.0')))
             for raw in child.stdout:
                 msg=json.loads(raw)
                 if msg.get('id')==1:

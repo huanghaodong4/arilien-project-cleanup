@@ -110,4 +110,13 @@ with tempfile.TemporaryDirectory(prefix='space-skill-lab-') as temp:
  print('自测通过。104 项样例中，96 项已移入测试废纸篓并恢复，8 项留在原位。')
 
 import checks101
-print('1.0.3 扩展自测通过',len(checks101.run()),'项。')
+print('1.0.1–1.0.3 扩展自测通过',len(checks101.run()),'项。')
+
+import checks110
+print('1.1.0 文件记录与推荐通过',len(checks110.run()),'项。')
+
+import checks120
+print('1.2.0 会话副本核验通过',len(checks120.run()),'项。')
+
+import checks130
+print('1.3.0 无损归档与恢复通过',len(checks130.run()),'项。')

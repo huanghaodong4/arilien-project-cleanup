@@ -9,7 +9,7 @@ from cacheflow import preview
 
 def main():
     win.windows()
-    if len(sys.argv)<2:raise ValueError('请选择 preview、ready、project、batch、monitor 或 selftest')
+    if len(sys.argv)<2:raise ValueError('请选择 preview、ready、project、batch、monitor、slim、vault 或 selftest')
     action=sys.argv.pop(1)
     if action in ('preview','ready'):
         import project
@@ -19,6 +19,12 @@ def main():
             sys.argv[1]=source
         sys.argv.insert(1,action)
         project.main()
+    elif action=='vault':
+        import vault
+        vault.main()
+    elif action=='slim':
+        import slim
+        slim.main()
     elif action=='selftest':
         import selftest
         selftest.main()

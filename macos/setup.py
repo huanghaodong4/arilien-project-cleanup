@@ -97,10 +97,13 @@ def main():
     check(sys.platform=='darwin' and sys.version_info>=(3,9),'需要 macOS 和 Python 3.9 或以上版本')
     check(os.geteuid()!=0,'请以普通用户身份启动，无需 sudo')
     ap=argparse.ArgumentParser()
-    ap.add_argument('action',choices=['install','test','enable','disable','status','preview','deep','discover','disable-preview','full','upgrade'])
+    ap.add_argument('action',choices=['install','test','enable','disable','status','preview','deep','discover','disable-preview','full','upgrade','recommend'])
     ap.add_argument('directory',nargs='?')
     opt=ap.parse_args()
     global TARGET
+    if opt.action=='recommend':
+        args=[opt.directory] if opt.directory else ['--ask']
+        return subprocess.run([sys.executable,'-I','-B','-S','-X','utf8',str(SOURCE/'scripts/project.py'),'recommend',*args],check=True)
     if opt.action=='disable-preview':return ui.preview_off(BASE)
     if opt.action=='disable':return configure(False)
     if opt.action=='status':

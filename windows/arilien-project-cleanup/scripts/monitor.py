@@ -4,6 +4,7 @@ from pathlib import Path
 sys.dont_write_bytecode=True
 sys.path.insert(0,str(Path(__file__).resolve().parent))
 import integration as ui
+import journal
 
 SKILL = Path(__file__).resolve().parent.parent
 SETTINGS = SKILL / 'settings.json'
@@ -18,7 +19,9 @@ def config():
     p = json.loads(SETTINGS.read_text(encoding='utf-8-sig'))
     def number(v):
         return type(v) in (int, float) and math.isfinite(v) and v > 0
-    for key in ('enabled', 'notify'):
+    p.setdefault('track_outputs',True)
+    p.setdefault('suggest_receipt',True)
+    for key in ('enabled', 'notify','track_outputs','suggest_receipt'):
         if type(p[key]) is not bool:
             raise ValueError(key)
     for key, n, desc in [('free_gb', 3, True), ('session_gb', 2, False)]:
@@ -85,7 +88,7 @@ def category(folder, name, isdir):
         return name
     return 'other'
 
-def measure(path, cfg, full=False):
+def measure(path, cfg, full=False, snapshot=None):
     # No data reads, file content matching, links to external trees or subprocesses.
     limit = time.monotonic()+cfg['scan_budget_ms']/1000
     device = path.stat().st_dev
@@ -109,6 +112,7 @@ def measure(path, cfg, full=False):
                     s = Path(e.path).lstat()
                     if win.unsafe(s) or win.cloud(e.name):
                         continue
+                    if journal.unsafe(s):continue
                     if s.st_dev!=device:
                         return None,'mount'
                     if stat.S_ISDIR(s.st_mode):
@@ -116,6 +120,8 @@ def measure(path, cfg, full=False):
                             return None,'excluded_tree'
                         todo.append((Path(e.path),category(kind,e.name,True)))
                     elif stat.S_ISREG(s.st_mode):
+                        if snapshot is not None:
+                            journal.capture(snapshot,e.path[len(str(path))+1:].replace(os.sep,'/'),s)
                         if s.st_nlink>1:
                             if s.st_ino in seen:
                                 continue
@@ -150,7 +156,7 @@ def prune(d, p, now):
 def shortkey(v):
     return hashlib.sha256(v.encode()).hexdigest()[:20]
 
-def observe(d,c,info,now,project,free,ms,session):
+def observe(d,c,info,now,project,free,ms,session,snapshot=None):
     # Thresholds for disk and memory are shared across projects; no repeated nudges per chat.
     notes=[]
     day=datetime.datetime.fromtimestamp(now).date().isoformat()
@@ -178,8 +184,8 @@ def observe(d,c,info,now,project,free,ms,session):
         row=d['sessions'].setdefault(day+'|'+tag,{'start':session})
         row.update(t=now,day=day,project=proj,size=session,tag=tag)
         lvl=sum(session>=n*GB for n in c['session_gb'])
-        alert('session-'+tag,lvl,'当前会话 %.2f GB，建议%s'% (session/GB,
-              '保存进度和结论，便于交接' if lvl==2 else '检查大段工具输出或内嵌媒体'))
+        alert('session-'+tag,lvl,'当前会话 %.2f GB，较今日首次记录变化 %+.2f GB。%s'% (session/GB,(session-row['start'])/GB,
+              '保留学习进度，可用 14 核验无损档案' if lvl==2 else '可用 14 只读分析音画和重复引用'))
     if project:
         key=day+'|'+shortkey(proj)
         row=d['projects'].setdefault(key,{'path':proj,'day':day})
@@ -187,10 +193,13 @@ def observe(d,c,info,now,project,free,ms,session):
         # A fresh end measurement is useful even for a short task. Throttle other rapid repeats.
         age=now-row.get('attempt',0)
         capped=row.get('status') in ('entry_limit','time_limit','entry_or_time_limit')
+        limits=[c['max_entries'],c['scan_budget_ms']]
+        if row.get('limits')!=limits:capped=False
         interval=max(c['rescan_seconds'],3600) if capped else c['rescan_seconds']
-        if 'attempt' not in row or age>=interval or (stop and not capped and (not row.get('end_scan') or age>=15)):
-            bins,reason=measure(project,c)
-            row.update(attempt=now,status=reason,end_scan=stop)
+        if (snapshot is not None and not capped) or 'attempt' not in row or age>=interval or (stop and not capped and (not row.get('end_scan') or age>=15)):
+            bins,reason=measure(project,c,snapshot=snapshot)
+            if snapshot is not None:snapshot['reason']=reason
+            row.update(attempt=now,status=reason,end_scan=stop,limits=limits)
             if bins is not None:
                 total=sum(bins.values())
                 row.setdefault('first',total)
@@ -199,12 +208,12 @@ def observe(d,c,info,now,project,free,ms,session):
                 delta=total-row['first']
                 alert('growth-'+shortkey(proj),int(delta>=c['project_daily_growth_gb']*GB),
                       '本项目较今日首次记录增加 %.2f GB，建议核对中间文件'% (delta/GB))
-        row.update(t=now,event=info['hook_event_name'],session=tag)
+        row.update(t=now,event=info['hook_event_name'],session=tag,files='off_or_unknown')
     d['last_event']=info['hook_event_name']
     prune(d,c,now)
     return '空间提醒 · '+'。'.join(notes)+'。' if notes else ''
 
-def record(info, cfg, folder=STATE):
+def record(info, cfg, folder=STATE, extra=None):
     if not cfg['enabled'] or info.get('hook_event_name') not in EVENTS:
         return ''
     project=project_path(info.get('cwd'))
@@ -229,7 +238,18 @@ def record(info, cfg, folder=STATE):
                     raise TimeoutError('lock')
                 time.sleep(.02)
         d=load_state(path)
-        notes=observe(d,cfg,info,int(time.time()),project,disk(project or HOME),pressure(),session)
+        now=int(time.time())
+        snapshot={'files':{}} if project and cfg.get('track_outputs',True) and journal.tag(info.get('session_id')) else None
+        notes=observe(d,cfg,info,now,project,disk(project or HOME),pressure(),session,snapshot)
+        if snapshot is not None:
+            try:
+                result=journal.advance(project,folder,info,now,snapshot,cfg)
+                if result=='baseline' and cfg.get('suggest_receipt',True) and extra is not None:
+                    extra['hookSpecificOutput']={'hookEventName':'UserPromptSubmit','additionalContext':
+                        '本地项目文件记录已开启。若本轮生成可重建的中间产物，结束前可按 arilien-project-cleanup 的 references/outputs.md 用 project.py note 一次登记用途、脚本和输入。只读任务跳过。登记不授权清理。'}
+            except Exception as exc:
+                result='unavailable:'+type(exc).__name__
+            d['projects'][datetime.datetime.fromtimestamp(now).date().isoformat()+'|'+shortkey(str(project))]['files']=result
         payload=json.dumps(d,ensure_ascii=True,separators=(',',':'))
         if len(payload)>8*1024*1024:
             raise ValueError('ledger full')
@@ -256,6 +276,7 @@ def report(d,all_projects=False):
         item.update(last_complete=stamp(latest),last_attempt=stamp(v.get('attempt')),
                     failure_reason=None if complete else v.get('status'),
                     result='已完成' if complete else '本次未完成。可选择指定项目执行 full 完整扫描')
+        item['file_tracking']=v.get('files','off_or_unknown')
         if complete:
             item.update(logical_gb=gb(v['total']),today_gb=gb(v['total']-v['first'])
                         if v['measured']!=v['first_time'] else None,
@@ -310,9 +331,10 @@ def entry():
             raw=sys.stdin.buffer.read(2**20+1)
             if len(raw)>2**20:raise ValueError('input')
             info=json.loads(raw)
-            result=record({k:info.get(k) for k in ('hook_event_name','cwd','session_id','transcript_path')},config())
-            if result:
-                print(json.dumps({'systemMessage':result},ensure_ascii=False))
+            extra={}
+            result=record({k:info.get(k) for k in ('hook_event_name','cwd','session_id','transcript_path')},config(),extra=extra)
+            if result:extra['systemMessage']=result
+            if extra:print(json.dumps(extra,ensure_ascii=False))
         except Exception as exc:
             try:
                 ui.store(STATE,'last-failure.json',{'at':ui.when(time.time()),'error':type(exc).__name__,

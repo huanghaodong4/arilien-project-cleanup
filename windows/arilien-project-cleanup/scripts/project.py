@@ -23,7 +23,11 @@ def main():
         q=sub.add_parser(command)
         q.add_argument('folder',type=Path)
         if command=='preview':screening.add_options(q)
+    import recommend
+    recommend.options(sub)
     a=p.parse_args()
+    if a.action in ('note','stage','recommend','inventory'):
+        return recommend.command(a)
     if a.action=='preview':
         return screening.preview(a.folder,a.policy,a.report,a.threshold_mib,a.deep,a.light,a.previous)
     if a.action=='ready':return cacheflow.preview(a.folder,True)

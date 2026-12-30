@@ -7,7 +7,7 @@ OUT.mkdir(exist_ok=True,parents=True)
 for system,label in [('macos','macOS'),('windows','Windows')]:
     folder=ROOT/system
     prefix='Arilien-Cleanup-'+label
-    dest=OUT/(prefix+'-1.0.3.zip')
+    dest=OUT/(prefix+'-1.3.0.zip')
     allowed={'.json','.md','.txt','.py','.yaml','.cmd','.command'}
     with zipfile.ZipFile(dest,'w') as z:
         for path in [ROOT/'LICENSE',*sorted(folder.rglob('*'))]:
@@ -27,6 +27,6 @@ for system,label in [('macos','macOS'),('windows','Windows')]:
         if z.testzip():raise ValueError(dest)
     print(dest.name)
 with (OUT/'SHA256SUMS.txt').open('w',encoding='ascii',newline='\n') as fp:
-    for path in sorted(OUT.glob('Arilien-Cleanup-*-1.0.3.*')):
+    for path in sorted(OUT.glob('Arilien-Cleanup-*-1.3.0.*')):
         if path.suffix in ('.dmg','.zip'):
             fp.write(hashlib.sha256(path.read_bytes()).hexdigest()+'  '+path.name+'\n')

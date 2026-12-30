@@ -1,6 +1,8 @@
 {
   "screen_min_mib": 64,
   "enabled": true,
+  "track_outputs": true,
+  "suggest_receipt": true,
   "notify": true,
   "free_gb": [60, 30, 15],
   "project_daily_growth_gb": 5,

@@ -1,26 +1,36 @@
 # ARILIEN 项目清理助手
 
-**这个项目以后还要改，现在能清理哪些文件？**
+**给 AI 助手用的本地清理 Skill，适用于 Codex。** 想腾空间时，可以直接问「这个剪辑项目以后还要改，哪些文件可以移走？」或「这条会话为什么占了几十 GB？我还要保留里面的图片和声音。」
 
-**这是一款主要给 AI 助手用的项目清理工具，目前以 Codex Skill 的形式提供。** 你在对话里告诉 Codex 哪个项目要整理、以后还要改什么。Codex 按照 Skill 的步骤调用本地脚本，结合能读到的工程引用和重建结果，把可以移走、应该保留和暂时拿不准的文件列到同一张清单里。你看过理由，再决定这次移哪些。
+助手会检查项目依赖、文件用途和重建依据，列出可移动项、保留项和待核实项。默认只读，按批确认，支持按回执撤回。监控可选，归档不会自动删除原件。
 
-**默认只读 · 按批确认 · 可整批撤回 · 监控可选**
+[Mac 图形版](https://github.com/huanghaodong4/arilien-project-cleanup/releases/download/v1.3.0/Arilien-Cleanup-macOS-1.3.0.dmg) · [Mac 脚本版](https://github.com/huanghaodong4/arilien-project-cleanup/releases/download/v1.3.0/Arilien-Cleanup-macOS-1.3.0.zip) · [Windows 试用版](https://github.com/huanghaodong4/arilien-project-cleanup/releases/download/v1.3.0/Arilien-Cleanup-Windows-1.3.0.zip) · [1.3.0 发布页](https://github.com/huanghaodong4/arilien-project-cleanup/releases/tag/v1.3.0) · [更新记录](CHANGELOG.md) · [MIT 许可证](LICENSE)
 
-[GitHub 已发布版本](https://github.com/huanghaodong4/arilien-project-cleanup/releases/latest) · [macOS 说明](macos/00-先读我.txt) · [Windows 说明](windows/00-先读我.txt) · [MIT 许可证](LICENSE)
+## 1.3.0 让长会话保留音画，也能缩小体积
 
-## 1.0.3 下载与更新
+### 网感学习实测 · 已脱敏
 
-[Mac 安装器](https://github.com/huanghaodong4/arilien-project-cleanup/releases/download/v1.0.3/Arilien-Cleanup-macOS-1.0.3.dmg) · [Mac 脚本包](https://github.com/huanghaodong4/arilien-project-cleanup/releases/download/v1.0.3/Arilien-Cleanup-macOS-1.0.3.zip) · [Windows 试用版](https://github.com/huanghaodong4/arilien-project-cleanup/releases/download/v1.0.3/Arilien-Cleanup-Windows-1.0.3.zip) · [更新说明](https://github.com/huanghaodong4/arilien-project-cleanup/releases/tag/v1.0.3)
+一条用 AI 反复看视频、听音频并做笔记的 Codex 会话，累积了 **48.73 GB**。同一段音画在工具返回和历史上下文里反复出现。1.3.0 对相同编码块只保存一份，同时记录它们在原文件中的顺序和位置。
 
-先用 03 智能预览判断是否值得清理。需要检查时间线和历史版本时，选 11 深度只读。两种预览都不移动文件。
+| 测了什么 | 单次实测结果 |
+| --- | --- |
+| 快照归档 | 49,327 条记录，含交接文件共 **4.09 GB**，体积缩小 **91.61%** |
+| 无损核验 | 从保留的旧档案流式还原，再用新版归档和回读。两次还原结果逐字节相同，SHA-256 与原件回执一致 |
+| 续学交接 | 最近 612 条检查点记录与旧版一致。隔离分支能读旧内容、写入测试笔记，重启后能读回。测试使用本机固定回执，未评估模型的判断准确率 |
 
-新版会提示 HTML 时间线中缺失的素材，单列仍被引用的历史备份，并在写入报告前检查目录的实际位置。Mac 已本机实测，图形版未经 Apple 公证。Windows 已做兼容测试，建议先运行 01 自测。
+**这次归档本身释放了 0 B。** 同一案例此前另做过一次磁盘清理。当时保留了约 4.51 GB 的完整续学包，含独立笔记、案例库等资料。另行确认并移除旧原件后，计入同期系统读写，可用空间实测净增 **44.42 GB**。两次测量的范围不同，不能相加。容量用十进制，实际收益取决于重复比例。
 
-已有未定制的 1.0.0 至 1.0.2 可通过 10 备份升级，保留设置。Mac 图形版可选「备份并升级旧版」。升级后重新生成清单，旧回执仍可撤回。
+无损恢复覆盖快照中的文件字节。外部媒体、工程和独立笔记需另存，客户端原聊天入口不保证恢复。档案含原始内容且未加密，请保存在受控位置。
 
-- 新装默认放在用户目录的 .agents/skills，自定义 CODEX_HOME 优先其中的 skills。检测到一份旧安装时沿用它，两份时停止并指出路径。
-- 07 可预览停用触发器的范围，06 只移除本工具的匹配项。09 可手动完整统计一个指定项目。05 区分历史采样与配置状态。
-- 准备前查看预算，发生冲突或中断时先只读核对。[完整操作说明](macos/arilien-project-cleanup/references/recovery.md)
+### 怎么选
+
+| 目的 | 入口 |
+| --- | --- |
+| 找出最值得清理的项目 | 12 智能推荐。03 轻量预览，11 深度检查工程依赖 |
+| 只保留文字，放弃已识别的内嵌音画 | 13-SessionCopy 生成独立文字副本 |
+| 保留原始会话字节、核验旧档案或另存还原 | Mac 选「会话归档」，脚本包用 14-Lossless。分析具体会话时才读正文 |
+
+已有未定制版本可用 10 备份升级。Mac 图形版选「备份并升级旧版」。升级后重新预览清单，原回执仍可用于撤回。详见 [Mac 归档说明](macos/arilien-project-cleanup/references/lossless.md) 和 [Windows 归档说明](windows/arilien-project-cleanup/references/lossless.md)。
 
 ## 哪些时候适合用
 
@@ -94,9 +104,9 @@
 
 | 系统 | 建议下载 | 操作 |
 | --- | --- | --- |
-| macOS 13 或以上，Apple 芯片和 Intel | [图形安装器 DMG](https://github.com/huanghaodong4/arilien-project-cleanup/releases/download/v1.0.3/Arilien-Cleanup-macOS-1.0.3.dmg) | 打开磁盘映像，运行 Arilien Cleanup，先选「预览」或「仅运行自测」 |
-| macOS 脚本版 | [Mac ZIP](https://github.com/huanghaodong4/arilien-project-cleanup/releases/download/v1.0.3/Arilien-Cleanup-macOS-1.0.3.zip) | 解压后运行 `02-Install.command`，或查看下方终端命令 |
-| Windows 10 / 11 试用版 | [Windows ZIP](https://github.com/huanghaodong4/arilien-project-cleanup/releases/download/v1.0.3/Arilien-Cleanup-Windows-1.0.3.zip) | 解压后双击 `03-Preview.cmd` 体验，`02-Install.cmd` 自测并安装 |
+| macOS 13 或以上，Apple 芯片和 Intel | [图形安装器 DMG](https://github.com/huanghaodong4/arilien-project-cleanup/releases/download/v1.3.0/Arilien-Cleanup-macOS-1.3.0.dmg) | 打开磁盘映像，运行 Arilien Cleanup，先选「预览」或「仅运行自测」 |
+| macOS 脚本版 | [Mac ZIP](https://github.com/huanghaodong4/arilien-project-cleanup/releases/download/v1.3.0/Arilien-Cleanup-macOS-1.3.0.zip) | 解压后运行 `02-Install.command`，或查看下方终端命令 |
+| Windows 10 / 11 试用版 | [Windows ZIP](https://github.com/huanghaodong4/arilien-project-cleanup/releases/download/v1.3.0/Arilien-Cleanup-Windows-1.3.0.zip) | 解压后双击 `03-Preview.cmd` 体验，`02-Install.cmd` 自测并安装 |
 
 Mac 需要 Python 3.9+，Windows 需要原生 Python 3.12+。无需第三方 Python 包、管理员权限或单独的模型 API 密钥。首次安装会在临时目录里验证样例移动与恢复，不会操作现有项目。已有不同版本会停止，不覆盖个人设置。安装后新开 Codex 会话。
 
@@ -131,6 +141,6 @@ py -3 -I -B -S -X utf8 .\setup.py install
 ## 源码与验证
 
 - [Mac 操作说明](macos/arilien-project-cleanup/references/batch.md) · [Windows 操作说明](windows/arilien-project-cleanup/references/operations.md)
-- [测试范围和发布记录](CHANGELOG.md) · [下载校验码](https://github.com/huanghaodong4/arilien-project-cleanup/releases/download/v1.0.3/SHA256SUMS.txt)
+- [测试范围和发布记录](CHANGELOG.md) · [下载校验码](https://github.com/huanghaodong4/arilien-project-cleanup/releases/download/v1.3.0/SHA256SUMS.txt)
 - 在仓库根目录执行 `python3 tools/package.py` 可生成双端 ZIP。安装 Xcode 后，在 Mac 上运行 `bash tools/make-dmg.sh` 构建双架构图形版。产物在 `dist/`。
 - 脚本随操作系统和用户权限而运行。只打开可信安装包，只使用自己生成并核实过的报告。请勿在公开 Issue 中上传个人素材、原始清单、配置、回执或会话记录。
